@@ -5,6 +5,36 @@
         Title="节点配置" Width="790" Height="760" WindowStyle="None" AllowsTransparency="False" Background="{DynamicResource BgBrush}"
         ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner" UseLayoutRounding="True" SnapsToDevicePixels="True"
         FontFamily="{StaticResource UiFont}" Foreground="{DynamicResource TextBrush}" PreviewKeyDown="Window_PreviewKeyDown">
+    <Window.Resources>
+        <Style x:Key="TransportChoice" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource T_101D31}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource T_233957}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Root" CornerRadius="10" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="10,7">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              TextElement.Foreground="{TemplateBinding Foreground}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource T_35837E}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
     <Border Margin="0" CornerRadius="0" Background="{DynamicResource T_0F1A2E}" BorderBrush="{DynamicResource T_2A4262}" BorderThickness="0">
         <Grid>
             <Grid.RowDefinitions>
@@ -43,6 +73,17 @@
                         <TextBlock Text="格式 host:port，每行一个；有多个出口时第一行为当前出口。" FontSize="11" Foreground="{DynamicResource T_7189A5}"/>
                         <TextBlock x:Name="TransportBadgeText" Text="UDP / Yamabiko" FontSize="10.5" Foreground="{DynamicResource T_6EDDD0}" HorizontalAlignment="Right" Background="{DynamicResource T_183741}" Padding="8,2" />
                     </Grid>
+                    <Border Background="{DynamicResource T_101F35}" CornerRadius="12" Padding="12,10" Margin="0,10,0,0">
+                        <StackPanel>
+                            <TextBlock Text="传输方式" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource T_D9E8F7}" Margin="1,0,0,7"/>
+                            <UniformGrid Columns="3">
+                                <RadioButton x:Name="TransportUdp" GroupName="TransportChoice" Style="{StaticResource TransportChoice}" Content="UDP" Margin="0,0,4,0" Checked="Transport_Changed" AutomationProperties.Name="UDP 传输"/>
+                                <RadioButton x:Name="TransportFakeTcp" GroupName="TransportChoice" Style="{StaticResource TransportChoice}" Content="Fake-TCP" Margin="2,0,2,0" Checked="Transport_Changed" AutomationProperties.Name="Fake-TCP 传输"/>
+                                <RadioButton x:Name="TransportFakeTcpAuto" GroupName="TransportChoice" Style="{StaticResource TransportChoice}" Content="Fake-TCP 自动" Margin="4,0,0,0" Checked="Transport_Changed" AutomationProperties.Name="Fake-TCP 自动传输"/>
+                            </UniformGrid>
+                            <TextBlock x:Name="TransportHintText" FontSize="10.5" Foreground="{DynamicResource T_7189A5}" TextWrapping="Wrap" Margin="1,7,0,0"/>
+                        </StackPanel>
+                    </Border>
 
                     <TextBlock Text="访问密码" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource T_C9DAED}" Margin="1,18,0,8"/>
                     <PasswordBox x:Name="PasswordInput" Style="{StaticResource PasswordInput}" Height="46" Padding="14,12" PasswordChar="●" PasswordChanged="PasswordInput_Changed" AutomationProperties.Name="访问密码"/>
@@ -74,10 +115,26 @@
                                             <TextBlock Text="TLS 混淆" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource T_D9E8F7}"/>
                                             <TextBlock x:Name="ObfsHintText" Text="为 UDP 流量添加 TLS 样式前缀" FontSize="10.5" Foreground="{DynamicResource T_7189A5}" Margin="0,3,0,0"/>
                                         </StackPanel>
-                                        <CheckBox x:Name="ObfsToggle" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.Name="TLS 混淆"/>
+                                        <CheckBox x:Name="ObfsToggle" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Center" Checked="ObfsToggle_Changed" Unchecked="ObfsToggle_Changed" AutomationProperties.Name="TLS 混淆"/>
                                     </Grid>
                                 </Border>
                             </Grid>
+                            <Border Background="{DynamicResource T_101F35}" CornerRadius="12" Padding="12,10" Margin="0,10,0,0">
+                                <StackPanel>
+                                    <Grid>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,116,0">
+                                            <TextBlock x:Name="LookTitleText" Text="QUIC 流量伪装" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource T_D9E8F7}"/>
+                                            <TextBlock x:Name="LookHintText" Text="与 TLS 混淆二选一；需要填写真实可访问的 HTTP/3 站点。" FontSize="10.5" Foreground="{DynamicResource T_7189A5}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="LookToggle" Style="{StaticResource Switch}" HorizontalAlignment="Right" VerticalAlignment="Top" Checked="LookToggle_Changed" Unchecked="LookToggle_Changed" AutomationProperties.Name="QUIC 流量伪装"/>
+                                    </Grid>
+                                    <StackPanel x:Name="LookOptions" Margin="0,12,0,0">
+                                        <TextBlock Text="伪装站点（lookName）" FontSize="11.5" Foreground="{DynamicResource T_9BB1CB}" Margin="1,0,0,6"/>
+                                        <TextBox x:Name="LookNameInput" Style="{StaticResource InputBox}" Height="41" Padding="11,9" FontFamily="{StaticResource MonoFont}" FontSize="13" TextChanged="Input_Changed" AutomationProperties.Name="QUIC 伪装站点 lookName"/>
+                                        <TextBlock Text="默认 www.cloudflare.com。站点要无需隧道即可打开。" FontSize="10.5" Foreground="{DynamicResource T_647D99}" Margin="1,6,0,0"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
                             <StackPanel x:Name="FecOptions" Margin="0,14,0,0">
                                 <Grid>
                                     <Grid.ColumnDefinitions>

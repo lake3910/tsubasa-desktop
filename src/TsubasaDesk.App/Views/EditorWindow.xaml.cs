@@ -37,15 +37,20 @@ public partial class EditorWindow : Window
         FecToggle.IsChecked = _profile.Fec;
         // Official QUIC/TLS camouflage takes the obfuscation's place. Keep
         // imported transport, look, SNI and tunnel address intact when editing.
+        var transport = TunnelProfile.NormalizeTransport(_profile.Transport);
+        TransportUdp.IsChecked = transport == "udp";
+        TransportFakeTcp.IsChecked = transport == "faketcp";
+        TransportFakeTcpAuto.IsChecked = transport == "faketcp-auto";
         var camouflage = _profile.HasLook;
         ObfsToggle.IsChecked = _profile.Obfs && !camouflage;
+        LookToggle.IsChecked = _profile.HasLook;
+        LookNameInput.Text = _profile.Sni;
         ObfsToggle.IsEnabled = !camouflage;
-        if (camouflage)
+        if (_profile.HasRetiredQuicLookSite)
         {
-            ObfsToggle.Opacity = 0.45;
-            ObfsHintText.Text = $"该节点使用 {_profile.Look.ToUpperInvariant()} 伪装，不能再叠加 TLS 混淆。";
+            LookHintText.Text = "313.05 警告：该站点可能让连接停住三分钟。请换一个无需隧道即可打开的站点。";
+            LookHintText.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "ErrorTextBrush");
         }
-        TransportBadgeText.Text = $"{_profile.TransportBadge} / Yamabiko";
         HarqToggle.IsChecked = _profile.Harq;
         FecGenInput.Text = _profile.FecGen.ToString(CultureInfo.InvariantCulture);
         FecMinInput.Text = _profile.FecMin.ToString(CultureInfo.InvariantCulture);
@@ -55,6 +60,8 @@ public partial class EditorWindow : Window
         HopInput.Text = _profile.HopSeconds.ToString(CultureInfo.InvariantCulture);
         _ready = true;
         UpdateFecOptions();
+        UpdateTransportOptions();
+        UpdateLookOptions();
         Loaded += (_, _) => { NameInput.Focus(); NameInput.SelectAll(); };
     }
 
@@ -67,6 +74,76 @@ public partial class EditorWindow : Window
     }
 
     private void FecToggle_Changed(object sender, RoutedEventArgs e) { if (_ready) UpdateFecOptions(); }
+    private void Transport_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_ready) return;
+        UpdateTransportOptions();
+        UpdateLookOptions();
+        ResetFeedback();
+    }
+    private void LookToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_ready) return;
+        if (LookToggle.IsChecked == true)
+        {
+            ObfsToggle.IsChecked = false;
+            if (string.IsNullOrWhiteSpace(LookNameInput.Text))
+                LookNameInput.Text = TunnelProfile.DefaultQuicLookSite;
+        }
+        UpdateLookOptions();
+        UpdateTransportOptions();
+        ResetFeedback();
+    }
+
+    private void ObfsToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_ready) return;
+        if (ObfsToggle.IsChecked == true && LookToggle.IsChecked == true)
+            LookToggle.IsChecked = false;
+        ResetFeedback();
+    }
+
+    private void UpdateLookOptions()
+    {
+        if (LookOptions is null) return;
+        var on = LookToggle.IsChecked == true;
+        var tlsLook = SelectedTransport == "faketcp";
+        LookTitleText.Text = tlsLook ? "TLS 流量伪装" : "QUIC 流量伪装";
+        LookOptions.IsEnabled = on;
+        LookOptions.Opacity = on ? 1 : 0.45;
+        ObfsToggle.IsEnabled = !on;
+        ObfsToggle.Opacity = on ? 0.45 : 1;
+        if (on)
+        {
+            ObfsHintText.Text = $"{LookTitleText.Text}已开启，不能再叠加 TLS 混淆。";
+        }
+        else
+        {
+            ObfsHintText.Text = "为 UDP 流量添加 TLS 样式前缀";
+        }
+    }
+
+    private string SelectedTransport => TransportFakeTcp.IsChecked == true
+        ? "faketcp"
+        : TransportFakeTcpAuto.IsChecked == true ? "faketcp-auto" : "udp";
+
+    private void UpdateTransportOptions()
+    {
+        if (TransportHintText is null) return;
+        var transport = SelectedTransport;
+        TransportHintText.Text = transport switch
+        {
+            "faketcp" => "Fake-TCP 会加载 WinDivert 驱动；首次连接需要管理员，游戏反作弊可能拒绝运行。",
+            "faketcp-auto" => "Fake-TCP 自动：先用 UDP，必要时尝试 Fake-TCP；首次连接需要管理员。",
+            _ => "UDP：无需管理员，默认推荐。"
+        };
+        TransportHintText.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty,
+            transport == "udp" ? "T_7189A5" : "FeedbackWarningForegroundBrush");
+        var look = LookToggle.IsChecked == true ? (transport == "faketcp" ? "TLS" : "QUIC") : "";
+        var display = transport == "faketcp-auto" ? "FAKETCP-AUTO" : transport.ToUpperInvariant();
+        TransportBadgeText.Text = (look.Length > 0 ? $"{display} · {look}" : display) + " / Yamabiko";
+    }
+
     private void Input_Changed(object sender, TextChangedEventArgs e) { if (_ready) ResetFeedback(); }
     private void PasswordInput_Changed(object sender, RoutedEventArgs e)
     {
@@ -118,15 +195,18 @@ public partial class EditorWindow : Window
         candidate.FecTarget = target;
         candidate.Paths = paths;
         candidate.Harq = HarqToggle.IsChecked == true;
-        candidate.Obfs = !candidate.HasLook && ObfsToggle.IsChecked == true;
+        candidate.Transport = SelectedTransport;
+        candidate.Look = LookToggle.IsChecked == true
+            ? (candidate.Transport == "faketcp" ? "tls" : "quic")
+            : "";
+        candidate.Sni = candidate.Look.Length == 0 ? "" : LookNameInput.Text.Trim();
+        candidate.Obfs = candidate.Look.Length == 0 && ObfsToggle.IsChecked == true;
         // This editor does not expose an obfuscation-prefix choice. Preserve a
         // server-provided prefix instead of silently switching it to TLS.
         candidate.ObfsPrefix = candidate.Obfs ? candidate.ObfsPrefix : "none";
         candidate.KeepaliveSeconds = keepalive;
         candidate.HopSeconds = hop;
-        // Transport, camouflage (look / SNI) and tunnel address came from the
-        // imported share link. This editor does not expose them as text fields;
-        // preserve them instead of downgrading the node to plain UDP.
+        // Tunnel address and other imported fields are preserved.
 
         var errors = LinkCodec.Validate(candidate);
         if (errors.Count > 0)

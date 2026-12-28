@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using TsubasaDesk.App.ViewModels;
 using TsubasaDesk.App.Views;
+using TsubasaDesk.Core.Engine;
 using TsubasaDesk.Core.Settings;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
@@ -79,6 +80,7 @@ public partial class MainWindow : Window
         _trayIcon.MouseClick += OnTrayMouseClick;
         _vm.PropertyChanged += OnViewModelPropertyChanged;
         _vm.SetAutoReconnectEnabled(_settings.AutoReconnect);
+        _vm.SetConnectionMode(_settings.ConnectionMode);
         _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.6) };
         _toastTimer.Tick += (_, _) => { _toastTimer.Stop(); Toast.Visibility = Visibility.Collapsed; };
         _networkDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -112,6 +114,15 @@ public partial class MainWindow : Window
         if (_startHidden)
         {
             Opacity = 1;
+            if (_vm.SelectedProfile is not null
+                && EngineCompatibility.RequiresElevation(_settings.ConnectionMode, _vm.SelectedProfile))
+            {
+                ShowInTaskbar = true;
+                _vm.Log.Warn("开机自动连接已跳过：TUN 或 Fake-TCP 需要管理员授权，需手动点击连接。");
+                ShowToast("当前连接方式需要管理员授权，请打开窗口并手动连接。", false);
+                await Task.CompletedTask;
+                return;
+            }
             if (_vm.SelectedProfile is not null)
             {
                 HideToTray();

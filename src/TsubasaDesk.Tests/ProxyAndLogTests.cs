@@ -59,6 +59,28 @@ public sealed partial class ProxyAndLogTests : IDisposable
     }
 
     [Fact]
+    public void TUN_preflight_describes_foreign_proxy_and_pac_without_modifying_them()
+    {
+        var original = new SystemProxyRegistryState(
+            new(true, "Dword", "1"),
+            new(true, "String", "127.0.0.1:10808"),
+            ProxyRegistryValue.Missing,
+            new(true, "String", "http://wpad.example/proxy.pac"));
+        var backend = new FakeBackend(original);
+        var manager = new SystemProxyManager(BackupPath, backend);
+
+        Assert.True(manager.TryDescribeActiveProxy(out var description));
+        Assert.Contains("127.0.0.1:10808", description);
+        Assert.Contains("PAC", description);
+        Assert.Equal(original, backend.State);
+        Assert.False(manager.IsManaged);
+
+        backend.State = new SystemProxyRegistryState(
+            new(true, "Dword", "0"), ProxyRegistryValue.Missing, ProxyRegistryValue.Missing, ProxyRegistryValue.Missing);
+        Assert.False(manager.TryDescribeActiveProxy(out _));
+    }
+
+    [Fact]
     public void Pending_backup_from_a_dead_process_is_recovered_on_next_start()
     {
         var original = new SystemProxyRegistryState(

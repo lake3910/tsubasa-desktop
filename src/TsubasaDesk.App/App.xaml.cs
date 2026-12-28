@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Threading;
+using TsubasaDesk.Core.Engine;
 using TsubasaDesk.Core.Settings;
 using TsubasaDesk.Core.Updates;
 
@@ -11,6 +12,16 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args.Length > 0 && e.Args[0].Equals("--engine-host", StringComparison.OrdinalIgnoreCase))
+        {
+            // Restricted, headless engine host. This is the only process that
+            // asks for UAC, and it is started only for TUN or Fake-TCP.
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            var hostArgs = e.Args.Skip(1).ToArray();
+            var exitCode = Task.Run(() => ElevatedEngineHost.RunAsync(hostArgs)).GetAwaiter().GetResult();
+            Shutdown(exitCode);
+            return;
+        }
         if (e.Args.Length > 0 && e.Args[0].Equals("--apply-update", StringComparison.OrdinalIgnoreCase))
         {
             // Headless self-update helper mode: wait for the old process, copy files, relaunch.

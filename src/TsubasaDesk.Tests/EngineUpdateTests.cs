@@ -17,6 +17,7 @@ public sealed class EngineUpdateTests
     [InlineData("v0.5.0", "0.5.0")]
     [InlineData("  V310.34.1.2  ", "310.34.1.2")]
     [InlineData("1.0", "1.0")]
+    [InlineData("v313.05", "313.05")]
     public void Valid_release_versions_are_canonicalized(string raw, string canonical)
     {
         Assert.True(EngineVersion.TryParse(raw, out var version));
@@ -32,6 +33,7 @@ public sealed class EngineUpdateTests
     [InlineData("310.")]
     [InlineData(".34")]
     [InlineData("310.034")]
+    [InlineData("310.005")]
     [InlineData("310.34.1.2.3")]
     [InlineData("310.34-beta")]
     [InlineData("310.34\\..\\x")]
@@ -88,6 +90,34 @@ public sealed class EngineUpdateTests
         Assert.False(current.HasUpdate);
         var error = await Assert.ThrowsAsync<EngineUpdateException>(() => newerService.PrepareAsync(current));
         Assert.Contains("最新版本", error.Message);
+    }
+
+    [Fact]
+    public async Task Zero_padded_313_release_uses_its_official_asset_names_and_version_directory()
+    {
+        using var fixture = new UpdateFixture("313.05");
+        fixture.AddEntry("yamabiko-313.05-windows-amd64/yamabiko_gui.exe",
+            Encoding.UTF8.GetBytes("official GUI payload is not installed"));
+        fixture.AddEntry("yamabiko-313.05-windows-amd64/data/app.so",
+            Encoding.UTF8.GetBytes("Flutter runtime is not installed"));
+        fixture.BuildArchive();
+        using var env = new UpdateEnvironment(fixture, "312.25");
+        using var client = new HttpClient(fixture.Handler);
+        using var service = new EngineUpdateService(env.AppDirectory, env.DataDirectory, client, UpdateEnvironment.FakeProbe);
+
+        var check = await service.CheckForUpdateAsync();
+        var package = await service.PrepareAsync(check);
+        var activated = await service.ActivateAsync(package);
+
+        Assert.Equal("313.05", check.LatestVersion.Canonical);
+        Assert.Equal("yamabiko-313.05-windows-amd64.zip", check.Release.Archive.Name);
+        Assert.Equal("SHA256SUMS-313.05", check.Release.Checksums.Name);
+        Assert.DoesNotContain(package.Files, name => name.Contains("gui", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("313.05", activated.Version.Canonical);
+        Assert.Equal("313.05", (await service.GetInstalledVersionAsync())!.Canonical);
+        Assert.Equal(
+            Path.Combine(env.AppDirectory, "engine", "versions", "313.05", "yamabiko.exe"),
+            service.ResolveInstalledBinary());
     }
 
     [Fact]
@@ -241,6 +271,9 @@ public sealed class EngineUpdateTests
         var managedPath = Path.Combine(env.AppDirectory, "engine", "versions", "310.50", "yamabiko.exe");
         Assert.Equal(managedPath, service.ResolveInstalledBinary());
         Assert.True(File.Exists(Path.Combine(env.AppDirectory, "engine", "versions", "310.50", "wintun.dll")));
+        Assert.True(File.Exists(Path.Combine(env.AppDirectory, "engine", "versions", "310.50", "WinDivert.dll")));
+        Assert.True(File.Exists(Path.Combine(env.AppDirectory, "engine", "versions", "310.50", "WinDivert64.sys")));
+        Assert.True(File.Exists(Path.Combine(env.AppDirectory, "engine", "versions", "310.50", "WinDivert-LICENSE.txt")));
         Assert.Equal("310.34", File.ReadAllText(bundledPath));
         Assert.True(service.CanRollback());
         Assert.False(Directory.Exists(package.Directory));
@@ -293,7 +326,7 @@ public sealed class EngineUpdateTests
     public async Task Real_bundled_binary_probe_reads_version_without_starting_a_tunnel()
     {
         var bundled = Path.Combine(AppContext.BaseDirectory, "engine", "yamabiko.exe");
-        Assert.Equal("312.25", (await EngineUpdateService.ProbeExecutableAsync(bundled))!.Canonical);
+        Assert.Equal("313.05", (await EngineUpdateService.ProbeExecutableAsync(bundled))!.Canonical);
         Assert.Null(await EngineUpdateService.ProbeExecutableAsync(bundled + ".missing"));
     }
 
@@ -315,6 +348,9 @@ public sealed class EngineUpdateTests
             DataDirectory = Path.Combine(_dir.Path, "data");
             Directory.CreateDirectory(Path.Combine(AppDirectory, "engine"));
             File.WriteAllText(Path.Combine(AppDirectory, "engine", "yamabiko.exe"), bundled);
+            foreach (var sidecar in new[] { "WinDivert.dll", "WinDivert64.sys", "WinDivert-LICENSE.txt" })
+                File.Copy(Path.Combine(AppContext.BaseDirectory, "engine", sidecar),
+                    Path.Combine(AppDirectory, "engine", sidecar));
         }
 
         public static Task<EngineVersion?> FakeProbe(string path, CancellationToken cancellationToken)

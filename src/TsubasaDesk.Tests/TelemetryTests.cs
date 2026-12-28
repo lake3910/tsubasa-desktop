@@ -12,7 +12,7 @@ public sealed class TelemetryTests
         const string json = """
             {
               "active": "exit-1",
-              "version": "312.25",
+              "version": "313.05",
               "score": 87,
               "stats": {
                 "rtt_ms": 259.2,
@@ -144,5 +144,34 @@ public sealed class TelemetryTests
         Assert.Equal(10, TelemetryMetrics.RttVariationMs(samples, maxPoints: 2)!.Value, 6);
         Assert.Null(TelemetryMetrics.RttVariationMs([samples[0]]));
         Assert.Null(TelemetryMetrics.RttVariationMs(samples, t0.AddSeconds(9)));
+    }
+
+    [Fact]
+    public void Raw_loss_uses_active_sending_and_receiving_paths_and_combines_both_directions()
+    {
+        var paths = new[]
+        {
+            new EnginePathSnapshot(0, true, true, false, 68, 0.001, 0.20, 10, 10),
+            new EnginePathSnapshot(1, true, true, false, 70, 0.002, 0.30, 10, 10),
+            new EnginePathSnapshot(2, false, true, false, 80, 0.90, 0.10, 10, 10), // sends no traffic; inbound still counts
+            new EnginePathSnapshot(3, true, false, false, 80, null, null, 10, 10), // no loss figure: unknown, not zero
+            new EnginePathSnapshot(4, false, false, false, 90, 0.80, 0.80, 10, 10) // idle: contributes nothing
+        };
+        var telemetry = new EngineTelemetry(70, 65, 0, 50, 1449, 0, 0, 0, 0, 100, 100, true, null, paths);
+
+        var raw = TelemetryMetrics.RawLoss(telemetry);
+
+        Assert.Equal(0.15, raw.OutboundPercent!.Value, 6);
+        Assert.Equal(20.0, raw.InboundPercent!.Value, 6);
+        Assert.Equal((1 - (1 - 0.0015) * (1 - 0.20)) * 100, raw.CombinedPercent!.Value, 6);
+
+        var outboundOnly = new EngineTelemetry(70, 65, 0, 50, 1449, 0, 0, 0, 0, 100, 100, true, null,
+            [new EnginePathSnapshot(0, true, false, false, 70, 0.02, null, 1, 1)]);
+        var onlyOut = TelemetryMetrics.RawLoss(outboundOnly);
+        Assert.Equal(2.0, onlyOut.OutboundPercent!.Value, 6);
+        Assert.Null(onlyOut.InboundPercent);
+        Assert.Equal(2.0, onlyOut.CombinedPercent!.Value, 6);
+
+        Assert.Equal(new RawLossSummary(null, null, null), TelemetryMetrics.RawLoss(null));
     }
 }

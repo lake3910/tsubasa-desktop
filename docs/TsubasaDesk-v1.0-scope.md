@@ -1,82 +1,43 @@
-# Tsubasa Desk v1.0.0 升级内容（依据 2026-12-26 官方文档/脚本核对）
+# Tsubasa Desk v1.0.0 升级范围与验收记录
 
-> 当前 Windows 基线：**v0.9.2**（2026-12-26），内置 Yamabiko **312.25**。核心升级、链接兼容、一键 JSON 字段与首批链路遥测已交付；本文件其余内容为 v1.0 及后续范围。
-> 本次核对来源：
-> - 官方 `AFK-in-RL/yamabiko` **v312.25** 的 README / CHANGELOG / `yamabiko.example.toml` / `deploy/yamabiko-windows.md`
-> - 官方 `AFK-in-RL/tsubasa` **v312.25**
-> - 用户 Android 仓库 `zihaocx/tsubasa-android` **v1.0.15** README、`TunnelProfile.kt`、`server/install.sh`（`VERSION="312.25"`）
-> - 用户 VPS 一键脚本：新增 `--look quic --look-site HOST:PORT`、`--multi`；服务端不再依赖显式 `-obfs`/`-look`；链接新增 `lookName`、`serverPorts`、`serverCore`
+> 当前发布版本：**v1.0.1**。数据源核对到 2026-12-27：官方 Yamabiko／tsubasa **v313.05**，Android 仓库 **v1.0.18**。
+> 本轮以 v0.10.0 为基础，继续使用官方 `yamabiko.exe` 和官方 Wintun，不重写传输协议。
 
-## 1. 已完成（v0.9.1）：核心升级到 312.25 + 链接兼容修复
+## 已完成
 
-内嵌核心已从 **310.34 → 312.25**；v0.9.0 对最新 Android 一键脚本链接的兼容缺口已修：脚本新链接带 `lookName`，旧解析器只读 `sni`，会报“QUIC 伪装需要服务器名称”。v0.9.1 已用隔离数据目录和本地丢弃地址验证：真实 312.25 核心报告版本并接受由一键 JSON（`lookName`）、官方 `look=quic&sni=`、旧 `transport=tcp&look=tls` 链接生成的 UDP/QUIC 配置。**未用真实节点复测出口，也未做真实服务器性能对比**；312.25 的提速需要服务端同时升级。
+### v1.0.0 新增
 
-### 1.1 核心 312.25（已完成）
-- 已更新 `third_party/yamabiko` 的 `yamabiko.exe`、`wintun.dll`、README 与许可证到 312.25；`yamabiko.exe -version` 与测试断言均为 `312.25`，可执行文件 SHA-256 已核对。
-- 312.25 对 310 服务端保持协议兼容；性能提升（下载最高约 2 倍、页面更快、FEC/丢包恢复、Windows 调度/内存）需要服务端也升级到 tsubasa **312.25**。用户一键脚本已升级到 312.25，客户端现在会解析并显示链接的 `serverCore`；**服务端/本地核心版本不一致的主动提示尚未实现**（见 1.3）。
-- 官方 312.25 行为变化：`transport = "tcp"` / `"auto"` 已移除；Windows 保存的配置与旧链接按官方规则迁移为 `udp`，`tcp + look=tls` 迁移为 `udp + look=quic`，不再输出 `tcp-sni` 或 `transport = "tcp"`。官方直链的 `transport=auto` 按上游解析器规则拒绝；`faketcp`/`faketcp-auto` 仍明确拒绝（v1.0）。
-- FEC `min = 0` 仍是模型默认值，未擅自修改旧节点值；“旧配置 `min=1` 的可优化提示”未实现（见 1.3）。
-- 未显式写入 `streams.*`，沿用核心默认（`streams.tcp=true`，HTTP/3/UDP streams 默认关闭）；暴露开关未实现。
+- **可选 TUN 全流量**：设置 →「连接方式」选择系统代理（默认）或 TUN。TUN 只支持规则分流或全局代理；使用核心 adapter 模式，创建 `TsubasaDesk` Wintun 适配器，配置 IPv4、DNS 和路由，不启动本地 SOCKS 前端、不接管 Windows 系统代理。Direct 模式、已启用的其他系统代理或已知 VPN/虚拟网卡会阻止启动并给出说明；不会修改其它程序设置。规则分流将自定义 `domain`/`exact`/`keyword`/CIDR 转为官方 `rules`；官方采用“最具体优先”和国内网络表，界面明确提示与系统代理的“首条命中”不同。IPv6 仅可选 block 或 direct（绕过），不承诺经隧道。
+- **管理员引擎宿主**：`TsubasaDesk.exe --engine-host` 无界面模式，同一 `TsubasaDesk.exe` 通过 `runas` UAC 启动。主界面保持普通用户；宿主在本次程序运行期间复用，自动重连和切换节点不再次 UAC。命名管道限制当前用户/本机；宿主校验核心只能在应用目录、只接收结构化节点、规则和启停命令；密码不在日志/配置/命令行。宿主设置管道断开清理和 Windows Job Object kill-on-close；断开后核心与临时配置清理，宿主继续待机到退出。登录自动连接遇管理员模式不自动弹 UAC，改为显示窗口提示。
+- **Fake-TCP / faketcp-auto**：纳入官方 WinDivert **2.2.2 x64**（`WinDivert.dll`、已签名 `WinDivert64.sys`、LGPL/GPL 双许可），随包和每个激活的核心版本目录自动保存；链接解析、编辑器运输方式、look=quic/tls 组合和需要管理员判定全部接入。系统代理模式下仍使用本地分流与命中统计；TUN 可与 UDP/Fake-TCP 同用。加载驱动可能被游戏反作弊拒绝。
+- **诊断与修复**：诊断增加连接方式、管理员宿主状态、WinDivert 文件及虚拟网卡；一键修复对残留 `TsubasaDesk` TUN 适配器提示重新连接核心或重启，不直接改路由/网卡。
 
-### 1.2 链接与新字段（v0.9.1 已完成）
-- **`lookName`**：Android 一键脚本 legacy JSON 字段；映射到 `TunnelProfile.Sni`（`sni` 存在时优先），使 `--look quic --look-site HOST:PORT` 生成的链接可直接导入。
-- **`also=`**：按 312.25 官方解析器规则校验（仅 IP 或 IP:端口，逗号分隔、不可空项，仅 UDP/faketcp-auto 且不配合 `via`）。**实测上游源码后发现 yamabiko 的 SOCKS 本地代理模式不支持 `nodes`/`also` 多路径**，因此 v0.9.1 不把额外地址伪造成多出口：链接可从主地址导入，额外路径不生效，待 v1.0 的 TUN/节点模式再启用。
-- **`serverPorts`**：legacy JSON 中的服务端连续端口范围（0–64）已校验/保存；节点详情显示“端口组 N”，诊断脱敏配置显示“服务端连续端口 N 个”（核心自动探测端口跳跃，无需写入客户端 config）。
-- **`serverCore`**：legacy JSON 中的服务端核心版本已校验/保存；节点详情显示“服务端 312.25”，诊断配置显示服务端核心或未知。
-- 已按 312.25 官方解析器规则处理 `look=quic`、`obfs` 互斥、旧 TCP/TLS look 迁移与不支持的 `via`、`faketcp`、`look=tls` 明确拒绝。
+### 此前已并入的升级
 
-### 1.3 尚未完成的兼容增强（可并入 v1.0）
-- 编辑器增加 QUIC look / `lookName`（sni）输入与显示；当前编辑已有节点会保留导入的伪装/SNI 字段但不可编辑。
-- 服务端 `serverCore` 与本地核心版本不一致时的主动提示；旧节点 `FEC min=1` 的可优化提示；`streams.http3` / `streams.udp` 开关（如确认需要）。
-- `also=` 真实多路径支持（依赖 v1.0 节点模式/TUN 或等价架构）。
+- v0.10.0：官方核心 **313.05**、真实零填充版号、更新器接受新 Windows 包并忽略 GUI/Flutter、`312.25→313.05` 更新/回滚；313.05 不再写 `[obfs] prefix`（回滚旧核保留）；QUIC 缺站点默认、旧站点警告、服务端版本提示、遥测“运行总览”与原始丢包。
 
-## 2. 可选 TUN / 全局接管模式
+### v1.0.1 修复
 
-保持现有 **系统代理模式为默认**，新增用户主动开启的 **TUN / 全流量模式**。
+- 本机 Fake-TCP 一直握手的原因是系统中残留的 `WinDivert` 驱动服务仍指向一个已不存在的旧加速器驱动文件。Windows 服务日志报告 Event 7000“WinDivert 服务启动失败: 系统找不到指定的文件”。已备份注册表项并删除过期服务，使用随包 **WinDivert 2.2.2 x64** 重新注册到当前安装目录的有效驱动文件；之后真实节点 `faketcp + look=tls` 握手约 0.1 秒成功，SOCKS 返回成功。
+- 管理员宿主日志改为写入 `<data>\logs\app.log`，与主界面共用；之前误写到 `<data>\app.log`，运行日志窗口看不到核心错误。
+- 增加 `WinDivertServiceHealth` 前置检查：`faketcp` / `faketcp-auto` 启动核心前，如 `WinDivert` 服务指向不存在的文件，立即提示清理，而不是一直显示握手中。此行为覆盖全部 274 项测试。
 
-- 使用内置核心的 adapter 模式：**不生成 `socks-listen`**，不启动当前 `SmartProxyServer` 前端；由核心直接管理 Wintun 适配器、路由、DNS。
-- Wintun 驱动使用随包 `wintun.dll`（在 engine/versions/<ver> 目录必须同时存在）；核心加载同目录 DLL。
-- 提权方案：保持主 UI 非管理员（manifest `asInvoker`），增加受控提权子进程/助手承载核心与网卡操作。密码只通过受保护通道/环境传入，不能出现在命令行、日志或 world-readable 配置；控制接口仅监听回环，必要时做额外校验。UAC 必须由用户确认；开机自启+TUN 的提权体验需单独设计。
-- 路由/DNS 清理与恢复：正常断开、退出、核心异常、强制终止后要能恢复；启动时检查残留适配器/路由/DNS/备份。可复用/扩展现有 SystemProxy 备份恢复思想，并做外部 watchdog/一键修复入口。
-- 冲突检测：Clash/v2rayN/其它 VPN/ZeroTier/Tailscale/系统 VPN 等占用默认路由或改 DNS 时给出明确警告/拒绝；TUN 开启时不得同时接管系统代理。
-- 路由语义：TUN 模式下使用核心原生 `[route]` / `[names]`；保留现有内置绕过大陆与全局/直连的等价映射。核心规则“最具体优先”，与现有自定义规则“从上到下首条优先”不同，必须选定一种语义并在 UI/文档说明；不能假装现有 front-end 命中统计在 TUN 模式仍有效。
-- IPv6：v1.0 默认保持 `route.ipv6 = "block"` 或 direct，不承诺 IPv6 走隧道（官方说明 Windows 端未验证）；`BlockIPv6` 映射需写清。
-- 按应用分流 `[apps]`：官方说明 Windows 真机验证不足，v1.0 不作承诺（可列为实验项/v1.1）。
+## 字段与验证边界
 
-## 3. WinDivert / Fake-TCP
+- 官方 CLI `/status` 仍不返回顶层 `sent`、`RTTVar` 或逐路径 `rateBps`。Android v1.0.17 的“应用层丢包”、精确抖动和本地体验分依赖其修改过的 Go 桥接层（`Stats.Sent` 等），Windows 不伪造这些指标；继续使用官方 `score`、FEC 后 `loss_pct`、原始路径 `loss`/`loss_in` 和本机采样 RTT 波动。
+- 真实 313.05 核心已通过 `-check` 接受 TUN、普通 Fake-TCP、faketcp-auto+QUIC 的生成配置。宿主用真实 `TsubasaDesk.exe --engine-host` 启动/停止/重启真实核心（系统代理 + UDP，本地丢弃地址），验证后无残留 `yamabiko`。当前会话权限缺少 Wintun 所需的 Windows 特权，实际 TUN 网卡创建在本地测试中失败并由宿主正常清理；真实 TUN 数据流量和 FakeTCP 驱动加载保留给管理员 UAC 下的本机验收，需要人工逐项确认。
+- TUN 的真实路由/DNS/网卡清理和 FakeTCP 驱动安装是上游 Yamabiko/WinDivert 行为；客户端负责提权、配置、正常停止与失败清理。FakeTCP 已在清理旧服务后实网验证成功；TUN 仍未实网验证。成功验收前，不把“已接受配置”写成“实网通过”。
 
-依据官方 `deploy/yamabiko-windows.md` 与 312.25 release：
+## 仍未实施
 
-- 采用官方 **WinDivert 2.2.2**：`x64\WinDivert.dll`、`x64\WinDivert64.sys` 必须与 `yamabiko.exe` 同目录；驱动已签名，DLL 未签名，需要核对签名/哈希/许可（WinDivert 许可再分发条款另行确认）。
-- 内核首次使用会安装 WinDivert 驱动，核心必须以管理员运行；该权限与 TUN 模式共用提权助手，**系统代理模式下选 Fake-TCP 也需要提权核心**。
-- 支持 `transport = udp | faketcp | faketcp-auto`；`faketcp-auto` 先用 UDP，丢包/无响应或长下载约 10 秒后尝试 Fake-TCP。Windows 上会加载 WinDivert 驱动，游戏反作弊可能拒绝运行——UI 明确警告，游戏场景建议保持 UDP。
-- 312.25 的 Fake-TCP 支持全部 `paths` 和 IPv6；`look=tls` 配合 fake-TCP（以官方解析规则为准）。
-- 服务器路由：Fake-TCP 发出的 TCP 段必须走物理网卡到服务器；TUN 模式会固定，若其他 VPN 抢占默认路由，Fake-TCP 流量可能进入别的 VPN，需冲突检测/说明。
-- 将 WinDivert 文件纳入版本目录维护：核心更新到新版本目录后必须同步这两个文件；应用更新/卸载时清理驱动与文件。
-- 链接解析/编辑器：替换旧的 UDP/TCP 二选一为 UDP / faketcp / faketcp-auto；旧 `tcp` 按官方迁移为 udp；拒绝或说明不支持的组合。
+- `also=` 多地址：上游需要 `nodes=` 链接并在运行配置内写密码；与当前“密码不写入运行配置”安全边界冲突，只校验导入，不启用额外地址。
+- Mesh/Machines、节点模式应用分流、按应用分流（`[apps]`）的正式支持、通过 TUN 的 IPv6 隧道、`via` 中继链、Windows 服务与核心自更新、代码签名。
+- Android 专属省电/快捷磁贴/二维码/TUN More 不移植。
 
-## 4. Android P2 对齐（只吸收 Windows 需要的部分）
+## 后续验收门槛
 
-- **链路质量/逐路径统计**：连接就绪后约每 2 秒读取核心 `/status`（及可用 `/flows` 等接口，以 312.25 实际 JSON 为准），显示当前/最小 RTT、丢包率、活跃路径数、实时下行速率、带宽估算、累计流量、安全握手状态与逐路径明细；扩展现有「历史」窗口或主状态面板，不重复造轮子。
-  - **v0.9.2 已先实现第一批**：主界面「◎ 遥测」页读取官方 `/status`，显示官方评分、残余丢包、FEC 重建包数、估算带宽、实时上下行速率曲线、当前/最小 RTT、最大线载荷、累计上下行、交付包数与运行时间，以及逐路径活跃/备用/不可达、RTT、丢包与质量条。受官方 `/status` 字段所限，暂未显示 Android 的恢复前公网丢包/应用层丢包、精确 RTTVar 抖动或逐路径 rateBps（Windows 用采样 RTT 波动/REC 重建/官方评分替代）。后续如需逐项对齐，先扩展上游接口或加派生计算，并补充长期统计/导出与更丰富的路径历史。
-- **QUIC look UI**：编辑器可开启 QUIC 伪装并填写 look 域名；与混淆互斥；legacy/direct 链接字段正确映射。
-- **serverPorts 显示**：连接参数/节点详情显示服务端端口范围；端口跳跃仍由核心自动发现。
-- 现有 v0.7 自动重连（网络/睡眠/健康检查）保留；不照搬 Android 锁屏省电、快捷设置磁贴、电池优化等平台专属功能。
-- 一键脚本 `--multi` 和 `-multi` 是服务端多设备选项；Windows 单客户端无需改动，可在文档/诊断中提示“多设备共用服务端需服务端 -multi 且各设备 tun-addr 不同”。
-
-## 5. 明确不做 / 延后（v1.0 范围外）
-
-- `via` 中继链 / lanes（官方支持，但当前 Windows 应用模型不兼容，延后 v1.1 评估）
-- 按应用分流（`[apps]`）在 Windows 的正式支持（官方验证不足）
-- IPv6 走 TUN 隧道正式支持（官方 Windows 未验证）
-- Android 省电模式、快捷磁贴、二维码扫描等平台功能
-- 服务端一键脚本修改（由 Android 仓库维护；本客户端只消费其链接与 312.25 核心）
-
-## 6. 实施顺序与验收门槛（建议）
-
-1. ~~v0.9.1 先行兼容修复与核心 312.25 升级~~（2026-12-26 已交付，235 项测试）。
-2. **提权助手 + TUN optional**：管理员 TUN 下真实流量、DNS、路由清理；异常退出恢复；冲突检测；隔离 VM 与真实桌面回归。
-3. **WinDivert FakeTCP**：UDP 被限网络实测；`faketcp-auto` 长下载触发；`look=tls`；驱动安装/卸载/反作弊警告；清理测试。
-4. **`also=` 多路径**：在该架构下以节点模式启用额外地址，并做 IPv6/转发地址与连接迁移测试。
-5. **链路质量面板与 UI 收尾**：1.3 的编辑器/提示项；全量回归 235+ 新测试、构建、自更新 0.9→1.0。
-6. **发布阻断项**：Windows 代码签名（当前无证书）、WinDivert 许可确认、干净 Win10/11 x64 管理员/非管理员矩阵验证。
+1. 在普通用户上下文从资源管理器启动，确认 UAC 只出现一次；拒绝 UAC 时不变更代理/路由/网卡。
+2. 用真实节点打开 TUN：浏览器、DNS、规则直连正常，断开后 `TsubasaDesk` 适配器与核心均退出，系统代理状态不变；强制终止界面时宿主会自动清理。
+3. 用真实节点测试 Fake-TCP 或 faketcp-auto，确认日志加载 WinDivert 并可正常断开；检查反作弊警告文案。
+4. 保留默认系统代理+UDP 的无 UAC 回归、核心更新/回滚、自动重连和节点切换测试。
+5. 用户确认本机 v1.0.0 后再同步 Git、打 tag、发 Release 并更新交接笔记。

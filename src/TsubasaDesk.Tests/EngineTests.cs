@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using TsubasaDesk.Core.Engine;
 using TsubasaDesk.Core.Networking;
+using TsubasaDesk.Core.Routing;
 
 namespace TsubasaDesk.Tests;
 
@@ -38,7 +39,7 @@ public sealed class EngineTests
             Assert.True(engine.IsActive);
             var running = await WaitForAsync(engine, s => s.Phase is EnginePhase.Running or EnginePhase.Faulted);
             Assert.True(running.Phase == EnginePhase.Running, $"Expected running engine, got {running.Phase}: {running.Error}");
-            Assert.Equal("312.25", running.ControlVersion);
+            Assert.Equal("313.05", running.ControlVersion);
             Assert.Matches(new Regex(@"^127\.0\.0\.1:\d+$"), running.ProxyAddress);
             Assert.False(running.Secured, "A discarded endpoint must never be reported as a protected tunnel.");
             Assert.False(running.SmartRouting);
@@ -173,7 +174,7 @@ public sealed class EngineTests
             await engine.StartAsync(profile);
             var running = await WaitForAsync(engine, s => s.Phase is EnginePhase.Running or EnginePhase.Faulted);
             Assert.True(running.Phase == EnginePhase.Running, $"{running.Phase}: {running.Error}");
-            Assert.Equal("312.25", running.ControlVersion);
+            Assert.Equal("313.05", running.ControlVersion);
             Assert.False(running.Secured);
             var generated = await File.ReadAllTextAsync(configPath);
             // The engine rewrites defaults and tunnel ports in place. Acceptance by
@@ -194,7 +195,7 @@ public sealed class EngineTests
         var runtime = Path.Combine(dir.Path, "runtime");
         await using var engine = new YamabikoEngine(BundledEngine, runtime);
         var json = """
-            {"v":1,"name":"One-click QUIC","password":"ephemeral-test-only","servers":["127.0.0.1:9"],"transport":"udp","obfs":false,"obfsPrefix":"none","look":"quic","lookName":"www.example.org","serverCore":"312.25","serverPorts":8,"calibrate":false}
+            {"v":1,"name":"One-click QUIC","password":"ephemeral-test-only","servers":["127.0.0.1:9"],"transport":"udp","obfs":false,"obfsPrefix":"none","look":"quic","lookName":"www.example.org","serverCore":"313.05","serverPorts":8,"calibrate":false}
             """;
         var payload = Convert.ToBase64String(Encoding.UTF8.GetBytes(json)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var profile = LinkCodec.Decode(LinkCodec.ImportPrefix + payload);
@@ -205,7 +206,7 @@ public sealed class EngineTests
             await engine.StartAsync(profile);
             var running = await WaitForAsync(engine, s => s.Phase is EnginePhase.Running or EnginePhase.Faulted);
             Assert.True(running.Phase == EnginePhase.Running, $"{running.Phase}: {running.Error}");
-            Assert.Equal("312.25", running.ControlVersion);
+            Assert.Equal("313.05", running.ControlVersion);
             var generated = await File.ReadAllTextAsync(configPath);
             Assert.Matches("transport\\s*=\\s*\"udp\"", generated);
             Assert.Matches("look\\s*=\\s*\"quic\"", generated);
@@ -238,7 +239,7 @@ public sealed class EngineTests
             await engine.StartAsync(profile);
             var running = await WaitForAsync(engine, s => s.Phase is EnginePhase.Running or EnginePhase.Faulted);
             Assert.True(running.Phase == EnginePhase.Running, $"{running.Phase}: {running.Error}");
-            Assert.Equal("312.25", running.ControlVersion);
+            Assert.Equal("313.05", running.ControlVersion);
             var generated = await File.ReadAllTextAsync(configPath);
             Assert.Matches("transport\\s*=\\s*\"udp\"", generated);
             Assert.Matches("look\\s*=\\s*\"quic\"", generated);
@@ -271,10 +272,10 @@ public sealed class EngineTests
         using var dir = new TemporaryDirectory("engine-invalid");
         var engine = new YamabikoEngine(BundledEngine, Path.Combine(dir.Path, "runtime"));
         var invalid = TestProfiles.Valid();
-        invalid.Transport = "faketcp";
+        invalid.FecMin = invalid.FecGen + 1;
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => engine.StartAsync(invalid));
-        Assert.Contains("UDP", error.Message);
+        Assert.Contains("FEC", error.Message);
         Assert.Equal(EnginePhase.Idle, engine.Snapshot().Phase);
         var early = engine.Snapshot();
         Assert.Equal("", early.Error);
@@ -303,7 +304,78 @@ public sealed class EngineTests
         await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal(0, process.ExitCode);
-        Assert.Contains("312.25", stdout + stderr);
+        Assert.Contains("313.05", stdout + stderr);
+    }
+
+    [Fact]
+    public async Task Bundled_engine_check_accepts_generated_tun_config_without_creating_an_adapter()
+    {
+        using var dir = new TemporaryDirectory("engine-tun-check");
+        var profile = TestProfiles.Valid();
+        profile.Servers = ["127.0.0.1:9"];
+        profile.RoutingMode = ProfileRoutingMode.Rule;
+        profile.BypassMainland = true;
+        profile.Dns = ["1.1.1.1", "8.8.8.8"];
+        var rules = RoutingRuleSet.Parse("""
+            direct domain:example.com
+            proxy exact:api.example.com
+            direct 203.0.113.0/24
+            """).Rules;
+        var configPath = Path.Combine(dir.Path, "tun.toml");
+        await File.WriteAllTextAsync(configPath,
+            YamabikoConfigBuilder.Build(profile, 0, 50000, null, EngineConnectionMode.Tun, rules));
+        var info = new ProcessStartInfo(BundledEngine)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        info.ArgumentList.Add("-check");
+        info.ArgumentList.Add("-config");
+        info.ArgumentList.Add(configPath);
+        info.Environment["TSUBASA_PASSWORD"] = profile.Password;
+        using var process = Process.Start(info)!;
+        var stdout = await process.StandardOutput.ReadToEndAsync();
+        var stderr = await process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(process.ExitCode == 0, $"yamabiko -check failed: {stdout} {stderr}");
+    }
+
+    [Theory]
+    [InlineData("faketcp", "tls")]
+    [InlineData("faketcp-auto", "quic")]
+    [InlineData("faketcp", "")]
+    public async Task Bundled_engine_check_accepts_fake_tcp_config_with_windivert_beside_it(string transport, string look)
+    {
+        using var dir = new TemporaryDirectory("engine-faketcp-check");
+        var profile = TestProfiles.Valid();
+        profile.Servers = ["127.0.0.1:9"];
+        profile.Transport = transport;
+        profile.Look = look;
+        profile.Sni = look.Length == 0 ? "" : "www.example.org";
+        profile.Obfs = look.Length == 0 && profile.Obfs;
+        profile.RoutingMode = ProfileRoutingMode.Global;
+        profile.BypassMainland = false;
+        var configPath = Path.Combine(dir.Path, "fake.toml");
+        await File.WriteAllTextAsync(configPath,
+            YamabikoConfigBuilder.Build(profile, 1080, 50000));
+        var info = new ProcessStartInfo(BundledEngine)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        info.ArgumentList.Add("-check");
+        info.ArgumentList.Add("-config");
+        info.ArgumentList.Add(configPath);
+        info.Environment["TSUBASA_PASSWORD"] = profile.Password;
+        using var process = Process.Start(info)!;
+        var stdout = await process.StandardOutput.ReadToEndAsync();
+        var stderr = await process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(process.ExitCode == 0, $"yamabiko -check failed for {transport}/{look}: {stdout} {stderr}");
     }
 
     private static async Task<EngineSnapshot> WaitForAsync(YamabikoEngine engine, Func<EngineSnapshot, bool> predicate)

@@ -1,5 +1,7 @@
 using System.Globalization;
 using TsubasaDesk.Core.Engine;
+using TsubasaDesk.Core.Routing;
+using TsubasaDesk.Core.Updates;
 
 namespace TsubasaDesk.Tests;
 
@@ -42,7 +44,6 @@ public sealed class YamabikoConfigBuilderTests
 
             [obfs]
             enabled = true
-            prefix = "tls"
 
             [route]
             domestic = "none"
@@ -66,22 +67,36 @@ public sealed class YamabikoConfigBuilderTests
         Assert.DoesNotContain("hop =", config);
         Assert.Contains("keepalive = \"15s\"\n", config);
         Assert.Contains("[fec]\nenabled = false\n", config);
-        Assert.Contains("[obfs]\nenabled = false\nprefix = \"none\"\n", config);
+        Assert.Contains("[obfs]\nenabled = false\n", config);
+        Assert.DoesNotContain("prefix =", config);
     }
 
     [Theory]
     [InlineData(true, "none", "prefix = \"none\"")]
     [InlineData(true, "tls", "prefix = \"tls\"")]
     [InlineData(false, "tls", "prefix = \"none\"")]
-    public void Obfuscation_prefix_preserves_the_validated_profile_value(bool obfs, string linkPrefix, string expected)
+    public void Older_cores_keep_the_explicit_obfuscation_prefix(bool obfs, string linkPrefix, string expected)
     {
         var profile = TestProfiles.Valid();
         profile.Obfs = obfs;
         profile.ObfsPrefix = linkPrefix;
 
-        var config = Build(profile, 1080, 50000);
+        var config = Build(profile, 1080, 50000, "312.25");
 
         Assert.Contains(expected + "\n", config);
+    }
+
+    [Fact]
+    public void Newer_cores_omit_the_obfuscation_prefix_even_for_old_profile_values()
+    {
+        var profile = TestProfiles.Valid();
+        profile.Obfs = true;
+        profile.ObfsPrefix = "tls";
+
+        var config = Build(profile, 1080, 50000, "313.05");
+
+        Assert.Contains("[obfs]\nenabled = true\n", config);
+        Assert.DoesNotContain("prefix =", config);
     }
 
     [Fact]
@@ -101,7 +116,8 @@ public sealed class YamabikoConfigBuilderTests
         Assert.Contains("tun-addr = \"10.9.0.42/24\"\n", config);
         Assert.Contains("look = \"quic\"\nlook-name = \"www.example.org\"\n", config);
         Assert.DoesNotContain("tcp-sni", config);
-        Assert.Contains("[obfs]\nenabled = false\nprefix = \"none\"\n", config);
+        Assert.Contains("[obfs]\nenabled = false\n", config);
+        Assert.DoesNotContain("prefix =", config);
     }
 
     [Fact]
@@ -119,7 +135,8 @@ public sealed class YamabikoConfigBuilderTests
         Assert.Contains("look = \"quic\"\nlook-name = \"www.example.org\"\n", lookConfig);
         Assert.DoesNotContain("tcp-sni", lookConfig);
         Assert.DoesNotContain("transport = \"tcp\"\n", lookConfig);
-        Assert.Contains("[obfs]\nenabled = false\nprefix = \"none\"\n", lookConfig);
+        Assert.Contains("[obfs]\nenabled = false\n", lookConfig);
+        Assert.DoesNotContain("prefix =", lookConfig);
 
         var stream = look.Clone();
         stream.Look = "";
@@ -131,7 +148,8 @@ public sealed class YamabikoConfigBuilderTests
         Assert.DoesNotContain("tcp-sni", streamConfig);
         Assert.DoesNotContain("look =", streamConfig);
         Assert.DoesNotContain("look-name", streamConfig);
-        Assert.Contains("[obfs]\nenabled = true\nprefix = \"tls\"\n", streamConfig);
+        Assert.Contains("[obfs]\nenabled = true\n", streamConfig);
+        Assert.DoesNotContain("prefix =", streamConfig);
     }
 
     [Theory]
@@ -163,7 +181,8 @@ public sealed class YamabikoConfigBuilderTests
 
         Assert.Contains("transport = \"faketcp\"\n", config);
         Assert.Contains("look = \"tls\"\nlook-name = \"www.example.org\"\n", config);
-        Assert.Contains("[obfs]\nenabled = false\nprefix = \"none\"\n", config);
+        Assert.Contains("[obfs]\nenabled = false\n", config);
+        Assert.DoesNotContain("prefix =", config);
     }
 
     [Fact]
@@ -216,6 +235,79 @@ public sealed class YamabikoConfigBuilderTests
     }
 
     [Fact]
+    public void Tun_global_mode_uses_adapter_dns_and_no_local_socks_listener()
+    {
+        var profile = TestProfiles.Valid();
+        profile.RoutingMode = ProfileRoutingMode.Global;
+        profile.BypassMainland = false;
+        profile.Dns = ["1.1.1.1", "8.8.8.8"];
+
+        var config = YamabikoConfigBuilder.Build(profile, 1080, 50000, null,
+            EngineConnectionMode.Tun, RoutingRuleSet.Empty).Replace("\r\n", "\n");
+
+        Assert.Contains("mode = \"adapter\"\n", config);
+        Assert.Contains("tun = \"TsubasaDesk\"\n", config);
+        Assert.Contains("dns = [\"1.1.1.1\", \"8.8.8.8\"]\n", config);
+        Assert.DoesNotContain("socks-listen =", config);
+        Assert.Contains("[route]\ndomestic = \"none\"\nipv6 = \"block\"\n", config);
+        Assert.DoesNotContain("rules =", config);
+        Assert.DoesNotContain("prefix =", config);
+    }
+
+    [Fact]
+    public void Tun_rule_mode_translates_custom_rules_and_ipv6_direct_setting()
+    {
+        var profile = TestProfiles.Valid();
+        profile.RoutingMode = ProfileRoutingMode.Rule;
+        profile.BypassMainland = true;
+        profile.BlockIPv6 = false;
+        profile.Dns = ["9.9.9.9"];
+        var parsed = RoutingRuleSet.Parse("""
+            direct domain:example.com
+            proxy exact:api.example.com
+            direct keyword:ads
+            proxy 203.0.113.0/24
+            """);
+
+        var config = YamabikoConfigBuilder.Build(profile, 1080, 50000, null,
+            EngineConnectionMode.Tun, parsed.Rules).Replace("\r\n", "\n");
+
+        Assert.DoesNotContain("socks-listen =", config);
+        Assert.Contains(
+            "rules = [\"suffix,example.com,direct\", \"domain,api.example.com,proxy\", \"keyword,ads,direct\", \"cidr,203.0.113.0/24,proxy\"]\n",
+            config);
+        Assert.Contains("domestic = \"cn\"\nipv6 = \"direct\"\n", config);
+    }
+
+    [Fact]
+    public void Tun_direct_mode_is_rejected_before_any_core_can_start()
+    {
+        var profile = TestProfiles.Valid();
+        profile.RoutingMode = ProfileRoutingMode.Direct;
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            YamabikoConfigBuilder.Build(profile, 1080, 50000, null, EngineConnectionMode.Tun));
+
+        Assert.Contains("全部直连", error.Message);
+        Assert.Contains("TUN", error.Message);
+    }
+
+    [Fact]
+    public void Global_and_rule_routing_modes_are_preserved_in_system_proxy_config()
+    {
+        var profile = TestProfiles.Valid();
+        profile.RoutingMode = ProfileRoutingMode.Rule;
+        profile.BypassMainland = true;
+        var config = YamabikoConfigBuilder.Build(profile, 1080, 50000).Replace("\r\n", "\n");
+
+        Assert.DoesNotContain("mode = \"adapter\"", config);
+        Assert.Contains("socks-listen = \"127.0.0.1:1080\"\n", config);
+        Assert.Contains("[route]\ndomestic = \"none\"\n", config);
+        Assert.DoesNotContain("ipv6 =", config);
+        Assert.DoesNotContain("rules =", config);
+    }
+
+    [Fact]
     public void Quotes_and_backslashes_in_endpoints_are_escaped_for_toml()
     {
         var profile = TestProfiles.Valid();
@@ -226,6 +318,10 @@ public sealed class YamabikoConfigBuilderTests
         Assert.Contains("exits = [\"exit-1=host\\\"one:1\", \"exit-2=back\\\\slash:2\"]\n", config);
     }
 
-    private static string Build(Core.Models.TunnelProfile profile, int socks, int control) =>
-        YamabikoConfigBuilder.Build(profile, socks, control).Replace("\r\n", "\n");
+    private static string Build(Core.Models.TunnelProfile profile, int socks, int control, string? version = null)
+    {
+        EngineVersion? parsed = null;
+        if (version is not null) Assert.True(EngineVersion.TryParse(version, out parsed));
+        return YamabikoConfigBuilder.Build(profile, socks, control, parsed).Replace("\r\n", "\n");
+    }
 }

@@ -85,6 +85,7 @@ public sealed class EngineUpdateService : IDisposable
         ["CHANGELOG.md"] = 2L * 1024 * 1024
     };
     private static readonly string[] RequiredPayload = ["yamabiko.exe", "wintun.dll"];
+    private static readonly string[] WinDivertSidecars = ["WinDivert.dll", "WinDivert64.sys", "WinDivert-LICENSE.txt"];
     private static readonly Regex ChecksumLine = new(
         @"^([0-9a-fA-F]{64}) [ *](.+)$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
@@ -135,7 +136,11 @@ public sealed class EngineUpdateService : IDisposable
         if (selected is not null)
         {
             var candidate = Path.Combine(VersionsDirectory, selected.Canonical, "yamabiko.exe");
-            if (File.Exists(candidate)) return candidate;
+            if (File.Exists(candidate))
+            {
+                TryEnsureWinDivertSidecars(Path.GetDirectoryName(candidate)!);
+                return candidate;
+            }
         }
         return Path.Combine(_engineDirectory, "yamabiko.exe");
     }
@@ -372,6 +377,7 @@ public sealed class EngineUpdateService : IDisposable
             && await _probe(Path.Combine(targetDirectory, "yamabiko.exe"), cancellationToken) is { } already
             && already.Equals(version))
         {
+            TryEnsureWinDivertSidecars(targetDirectory);
             TryDeleteDirectory(packageDirectory);
             return new EngineActivationResult(version, ReadManagedVersion(PreviousPointer), true);
         }
@@ -386,6 +392,7 @@ public sealed class EngineUpdateService : IDisposable
                 var source = Path.Combine(packageDirectory, file);
                 if (File.Exists(source)) File.Copy(source, Path.Combine(staging, file), overwrite: false);
             }
+            EnsureWinDivertSidecars(staging);
             var stagedExe = Path.Combine(staging, "yamabiko.exe");
             if (await _probe(stagedExe, cancellationToken) is not { } stagedVersion || !stagedVersion.Equals(version))
                 throw new EngineUpdateException("更新核心校验失败，未切换版本。");
@@ -693,6 +700,28 @@ public sealed class EngineUpdateService : IDisposable
         {
             return null;
         }
+    }
+
+    private void EnsureWinDivertSidecars(string destinationDirectory)
+    {
+        foreach (var name in WinDivertSidecars)
+        {
+            var source = Path.Combine(_engineDirectory, name);
+            var destination = Path.Combine(destinationDirectory, name);
+            if (!File.Exists(source))
+                throw new EngineUpdateException($"应用目录缺少 WinDivert 文件 {name}；请重新安装完整客户端。");
+            try { File.Copy(source, destination, overwrite: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new EngineUpdateException($"无法为连接核心准备 WinDivert 文件：{ex.Message}", ex);
+            }
+        }
+    }
+
+    private void TryEnsureWinDivertSidecars(string destinationDirectory)
+    {
+        try { EnsureWinDivertSidecars(destinationDirectory); }
+        catch { /* A later connection reports a missing sidecar clearly. */ }
     }
 
     private static void TryDeleteFile(string? path)

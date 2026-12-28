@@ -291,7 +291,7 @@
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0">
                                 <Button Style="{StaticResource SecondaryButton}" Click="Telemetry_Click" Margin="0,0,10,0" Padding="16,12"
-                                        ToolTip="查看实时 RTT、FEC、速率与多路径遥测" AutomationProperties.Name="打开链路遥测">
+                                        ToolTip="查看运行总览：线路分、丢包、速率、RTT 与多路径轨道" AutomationProperties.Name="打开运行总览">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="◎" FontFamily="Segoe UI Symbol" FontSize="16" Foreground="{DynamicResource T_7ADFD1}"
                                                    Margin="0,0,7,0" VerticalAlignment="Center"/>
@@ -314,6 +314,12 @@
                                 </Button>
                             </StackPanel>
                         </Grid>
+
+                        <Border Visibility="{Binding CoreCompatibilityNoticeVisibility}" Background="{DynamicResource FeedbackWarningBackgroundBrush}"
+                                CornerRadius="11" Padding="12,8" Margin="0,12,0,0">
+                            <TextBlock Text="{Binding CoreCompatibilityNoticeText}" Foreground="{DynamicResource FeedbackWarningForegroundBrush}"
+                                       FontSize="11.5" TextWrapping="Wrap" LineHeight="17"/>
+                        </Border>
 
                         <!-- Connection hero -->
                         <Border CornerRadius="25" Margin="0,22,0,0" Height="224" BorderBrush="{DynamicResource T_29445F}" BorderThickness="1" Background="{DynamicResource HeroGradient}" ClipToBounds="True">
@@ -592,7 +598,7 @@
                                         </Border>
                                         <StackPanel Grid.Column="1" Margin="9,0,0,0">
                                             <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="本地代理" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource T_CDE2F4}"/>
+                                                <TextBlock Text="{Binding ProxyChannelLabel}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource T_CDE2F4}"/>
                                                 <TextBlock Text="{Binding ProxyText}" FontFamily="{StaticResource MonoFont}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource T_62E3CE}" Margin="8,0,0,0"/>
                                                 <Border Width="1" Height="10" Background="{DynamicResource T_2A405E}" Margin="9,0" VerticalAlignment="Center"/>
                                                 <TextBlock Text="系统代理" FontSize="11" Foreground="{DynamicResource T_8CA5C3}"/>

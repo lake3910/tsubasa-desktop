@@ -248,6 +248,33 @@ public sealed class SystemProxyManager
     /// <summary>True when this process failed to finish rolling back an activation attempt.</summary>
     public bool HasPendingRollback { get { lock (_gate) return _pendingRollback; } }
 
+    /// <summary>
+    /// Describes an active proxy configuration for the TUN preflight. TUN must
+    /// not run while WinINET/PAC is sending traffic to another local proxy;
+    /// this only reads, and never changes the other program's settings.
+    /// </summary>
+    public bool TryDescribeActiveProxy(out string description)
+    {
+        description = "";
+        lock (_gate)
+        {
+            try
+            {
+                var state = _backend.Read();
+                var enabled = state.ProxyEnable.Exists
+                    && int.TryParse(state.ProxyEnable.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number)
+                    && number != 0;
+                var server = enabled ? state.ProxyServer.Value ?? "" : "";
+                var auto = state.AutoConfigUrl.Exists && !string.IsNullOrWhiteSpace(state.AutoConfigUrl.Value);
+                if (!enabled && !auto) return false;
+                if (enabled) description = string.IsNullOrWhiteSpace(server) ? "系统代理已启用" : $"系统代理 {server}";
+                if (auto) description = description.Length == 0 ? "自动代理脚本（PAC）" : description + " 与自动代理脚本（PAC）";
+                return true;
+            }
+            catch { return false; }
+        }
+    }
+
     public SystemProxyManager(string backupPath, ISystemProxyBackend backend, AppLog? log = null)
     {
         BackupPath = backupPath ?? throw new ArgumentNullException(nameof(backupPath));

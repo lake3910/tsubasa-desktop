@@ -7,6 +7,7 @@ using System.Text.Json;
 using TsubasaDesk.Core.Diagnostics;
 using TsubasaDesk.Core.Models;
 using TsubasaDesk.Core.Routing;
+using TsubasaDesk.Core.Updates;
 
 namespace TsubasaDesk.Core.Engine;
 
@@ -25,7 +26,11 @@ public sealed record EngineSnapshot(
     string Error,
     DateTimeOffset? StartedAt,
     bool SmartRouting = false,
-    EngineTelemetry? Telemetry = null);
+    EngineTelemetry? Telemetry = null,
+    EngineConnectionMode ConnectionMode = EngineConnectionMode.SystemProxy)
+{
+    public bool TunActive => ConnectionMode == EngineConnectionMode.Tun && Phase == EnginePhase.Running && Secured;
+}
 
 /// <summary>
 /// Supervises the bundled Yamabiko engine as a child process. It runs in
@@ -33,7 +38,7 @@ public sealed record EngineSnapshot(
 /// required for the MVP. The password is handed over only through the child's
 /// environment; generated TOML contains no credentials.
 /// </summary>
-public sealed class YamabikoEngine : IAsyncDisposable
+public sealed class YamabikoEngine : IEngineSession, IAsyncDisposable
 {
     private readonly object _gate = new();
     private readonly string _binaryPath;
@@ -52,6 +57,7 @@ public sealed class YamabikoEngine : IAsyncDisposable
     private DateTimeOffset? _startedAt;
     private long _generation;
     private bool _disposed;
+    private EngineConnectionMode _connectionMode = EngineConnectionMode.SystemProxy;
 
     public string BinaryPath => _binaryPath;
     public bool IsActive { get { lock (_gate) return _phase is EnginePhase.Starting or EnginePhase.Running or EnginePhase.Stopping; } }
@@ -94,17 +100,21 @@ public sealed class YamabikoEngine : IAsyncDisposable
                 _error,
                 _startedAt,
                 _router is not null,
-                EngineTelemetry.FromStatus(_status));
+                EngineTelemetry.FromStatus(_status),
+                _connectionMode);
         }
     }
 
-    public async Task StartAsync(TunnelProfile profile, RoutingRuleSet? customRules = null)
+    public async Task StartAsync(TunnelProfile profile, RoutingRuleSet? customRules = null,
+        EngineConnectionMode connectionMode = EngineConnectionMode.SystemProxy)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(profile);
         if (!File.Exists(_binaryPath)) throw new FileNotFoundException("找不到连接核心 yamabiko.exe。", _binaryPath);
         var problems = Networking.LinkCodec.Validate(profile);
         if (problems.Count > 0) throw new InvalidOperationException(problems[0]);
+        if (EngineCompatibility.RequiresElevation(connectionMode, profile) && !WindowsElevation.IsProcessElevated())
+            throw new InvalidOperationException("此连接需要管理员权限创建网络适配器或加载 WinDivert；请在管理员引擎模式中重试。");
 
         long generation;
         int publicPort, upstreamPort, controlPort;
@@ -112,7 +122,7 @@ public sealed class YamabikoEngine : IAsyncDisposable
         var routingMode = profile.EffectiveRoutingMode;
         // Global mode can expose the core's SOCKS/HTTP listener directly. Rule
         // and Direct modes need our local router to classify destinations.
-        var smartRouting = routingMode != ProfileRoutingMode.Global;
+        var smartRouting = connectionMode != EngineConnectionMode.Tun && routingMode != ProfileRoutingMode.Global;
         var rules = customRules ?? RoutingRuleSet.Empty;
         Process? process = null;
         SmartProxyServer? router = null;
@@ -125,6 +135,7 @@ public sealed class YamabikoEngine : IAsyncDisposable
             _status = null;
             _error = "";
             _startedAt = DateTimeOffset.UtcNow;
+            _connectionMode = connectionMode;
             _proxyAddress = "";
             _log.Clear();
             while (_log.TryDequeue(out _)) { }
@@ -135,7 +146,12 @@ public sealed class YamabikoEngine : IAsyncDisposable
             publicPort = FindAvailablePort(1080, 1080..1090);
             upstreamPort = smartRouting ? FindAvailablePort(0, 0..1) : publicPort;
             controlPort = FindAvailablePort(0, 0..1);
-            var toml = YamabikoConfigBuilder.Build(profile, upstreamPort, controlPort);
+            // The supervisor may launch either the bundled 313.05 core or an
+            // older managed core selected by rollback. Version-dependent TOML
+            // keeps both working without an extra user setting.
+            var coreVersion = await EngineUpdateService.ProbeExecutableAsync(_binaryPath);
+            var toml = YamabikoConfigBuilder.Build(profile, upstreamPort, controlPort, coreVersion,
+                connectionMode, customRules);
             await File.WriteAllTextAsync(configPath, toml, new UTF8Encoding(false));
 
             var psi = new ProcessStartInfo(_binaryPath)
@@ -184,13 +200,17 @@ public sealed class YamabikoEngine : IAsyncDisposable
                     : $"分流模式：规则分流（自定义规则 {rules.Rules.Count} 条 + 内置绕过大陆白名单；未命中默认经隧道）";
                 _logSink?.Info($"{modeDescription}。本地混合代理 {router.ListenAddress}。");
             }
-            else
+            else if (connectionMode != EngineConnectionMode.Tun)
             {
                 lock (_gate)
                 {
                     if (generation == _generation) _proxyAddress = $"127.0.0.1:{publicPort}";
                 }
                 _logSink?.Info("分流模式：全局代理，全部代理流量经隧道转发。");
+            }
+            else
+            {
+                _logSink?.Info("连接模式：TUN 全流量（管理员核心）；路由与 DNS 由 Yamabiko 管理。");
             }
             _ = MonitorAsync(process, generation, _controlUrl);
         }
@@ -213,6 +233,7 @@ public sealed class YamabikoEngine : IAsyncDisposable
                     _process = null;
                     _router = null;
                     _proxyAddress = "";
+                    _connectionMode = EngineConnectionMode.SystemProxy;
                     _controlUrl = "";
                     _configPath = null;
                 }

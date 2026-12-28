@@ -39,6 +39,27 @@ public sealed class TunnelHealthProbe
             AllowAutoRedirect = false,
             UseCookies = false
         };
+        return await CheckWithHandlerAsync(handler, cancellationToken);
+    }
+
+    /// <summary>
+    /// TUN mode has no local HTTP proxy address. HttpClient bypasses explicit
+    /// proxies here; the operating-system route sends this request through
+    /// the Wintun adapter and the core.
+    /// </summary>
+    public async Task<bool> CheckDirectAsync(CancellationToken cancellationToken = default)
+    {
+        using var handler = new HttpClientHandler
+        {
+            UseProxy = false,
+            AllowAutoRedirect = false,
+            UseCookies = false
+        };
+        return await CheckWithHandlerAsync(handler, cancellationToken);
+    }
+
+    private async Task<bool> CheckWithHandlerAsync(HttpClientHandler handler, CancellationToken cancellationToken)
+    {
         using var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("TsubasaDesk-Health/1.0");
 

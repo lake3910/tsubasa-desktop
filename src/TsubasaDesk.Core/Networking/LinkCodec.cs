@@ -129,10 +129,8 @@ public static class LinkCodec
         // Yamabiko 312.25 removed the old tcp/auto transports and reads them as udp.
         var transport = TunnelProfile.NormalizeTransport(p.Transport);
         var look = TunnelProfile.NormalizeLook(p.Look, p.Transport, transport);
-        if (transport is "faketcp" or "faketcp-auto")
-            errors.Add($"当前版本仅支持 UDP；transport={transport} 需要 WinDivert 驱动与管理员权限，暂不支持（计划 v1.0 提供）。");
-        else if (transport != "udp")
-            errors.Add($"当前版本仅支持 UDP 传输，链接中为「{p.Transport}」。");
+        if (transport is not ("udp" or "faketcp" or "faketcp-auto"))
+            errors.Add($"传输方式仅支持 udp、faketcp 或 faketcp-auto，链接中为「{p.Transport}」。");
         if (look is not ("" or "quic" or "tls"))
             errors.Add($"流量伪装类型仅支持 quic 或 tls，链接中为「{p.Look}」。");
         var sni = p.Sni?.Trim() ?? "";
@@ -143,11 +141,8 @@ public static class LinkCodec
             if (sni.Length == 0) errors.Add($"使用 {look.ToUpperInvariant()} 流量伪装时必须提供服务器名称（sni）。");
             if (look == "quic" && transport is not ("udp" or "faketcp-auto"))
                 errors.Add("look=quic 只能搭配 udp 或 faketcp-auto 传输。");
-            if (look == "tls")
-            {
-                if (transport != "faketcp")
-                    errors.Add("look=tls 仅适用于 fake-TCP（需要 WinDivert 与管理员权限），当前版本仅支持 UDP，暂不支持（计划 v1.0 提供）。");
-            }
+            if (look == "tls" && transport != "faketcp")
+                errors.Add("look=tls 只能搭配 faketcp 传输。");
             if (p.Obfs) errors.Add("流量伪装与 TLS 混淆不能同时启用，请使用节点链接提供的配置。");
         }
         if (p.ServerPorts is < 0 or > 64) errors.Add("服务端连续端口数 serverPorts 必须在 0–64 之间。");
@@ -383,9 +378,6 @@ public static class LinkCodec
             {
                 throw new LinkFormatException($"官方节点链接的 transport 参数无效：「{transport}」。");
             }
-            if (transport is "faketcp" or "faketcp-auto")
-                throw new LinkFormatException($"该节点使用 {transport} 传输，需要 WinDivert 驱动与管理员权限，当前版本暂不支持（计划 v1.0 提供）。");
-
             var obfs = QueryValue(query, "obfs").ToLowerInvariant();
             if (obfs is not ("" or "none" or "tls"))
                 throw new LinkFormatException($"官方节点链接的 obfs 参数无效：「{obfs}」，仅支持 tls 或 none。");
@@ -415,6 +407,7 @@ public static class LinkCodec
             if (extraAddresses.Length > 0)
                 ValidateAlsoEndpoints(extraAddresses, uri.Port);
 
+            profile.ApplyTransportCompatibility();
             var errors = Validate(profile);
             if (errors.Count > 0) throw new LinkFormatException(errors[0]);
             return profile;

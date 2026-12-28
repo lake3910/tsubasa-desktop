@@ -13,12 +13,13 @@ public sealed record TelemetryTrackRow(
     string StateText,
     bool IsActive,
     string RttText,
-    string LossText,
+    string OutLossText,
+    string InLossText,
     double Quality);
 
 /// <summary>
 /// Presentation state for the live telemetry page. It deliberately uses only
-/// fields returned by the official Yamabiko 312.25 /status endpoint, plus
+/// fields returned by the official Yamabiko 313.05 /status endpoint, plus
 /// local rate/variation calculations from the existing two-second samples.
 /// </summary>
 public sealed class TelemetryViewModel : INotifyPropertyChanged
@@ -45,9 +46,15 @@ public sealed class TelemetryViewModel : INotifyPropertyChanged
     public string TransportValueText => _profile is null
         ? "—"
         : TunnelProfile.NormalizeTransport(_profile.Transport).ToUpperInvariant();
-    public string ServerCoreChipText => string.IsNullOrWhiteSpace(_profile?.ServerCore) ? "" : $"服务端 {_profile.ServerCore}";
-    public Visibility ServerCoreChipVisibility =>
-        string.IsNullOrWhiteSpace(_profile?.ServerCore) ? Visibility.Collapsed : Visibility.Visible;
+    public string ServerCoreChipText => string.IsNullOrWhiteSpace(_profile?.ServerCore)
+        ? "服务端核心未知"
+        : $"服务端 {_profile.ServerCore}";
+    public Visibility ServerCoreChipVisibility => Visibility.Visible;
+    public string ServerCoreNoticeText => _profile is { } profile
+        ? EngineCompatibility.ServerCoreNotice(profile.ServerCore, _snapshot.ControlVersion) ?? ""
+        : "";
+    public Visibility ServerCoreNoticeVisibility =>
+        string.IsNullOrEmpty(ServerCoreNoticeText) ? Visibility.Collapsed : Visibility.Visible;
     public string ConnectionChipText => IsConnected
         ? $"已连接 · {ConnectedDurationText}"
         : _snapshot.Phase switch
@@ -77,6 +84,24 @@ public sealed class TelemetryViewModel : INotifyPropertyChanged
             return variation is { } value ? $"+{value:0} ms" : "—";
         }
     }
+    private RawLossSummary RawLoss => TelemetryMetrics.RawLoss(IsConnected ? _snapshot.Telemetry : null);
+    public string RawLossValueText => RawLoss.CombinedPercent is { } value ? $"{value:0.0}%" : "—";
+    public string RawLossDetailText
+    {
+        get
+        {
+            var raw = RawLoss;
+            if (raw.OutboundPercent is null && raw.InboundPercent is null)
+            {
+                if (!IsConnected) return "连接后显示";
+                return _profile is { Paths: <= 1 }
+                    ? "单路径连接不返回原始丢包"
+                    : "尚未收到逐路径原始丢包样本";
+            }
+            return $"发送 ↑ {Part(raw.OutboundPercent)} · 接收 ↓ {Part(raw.InboundPercent)}";
+        }
+    }
+    public bool RawLossHigh => RawLoss.CombinedPercent is > 1.0;
 
     public string ResidualLossText
     {
@@ -149,6 +174,7 @@ public sealed class TelemetryViewModel : INotifyPropertyChanged
             ? "等待核心返回路径"
             : $"{_tracks.Count(t => t.IsActive)}/{_tracks.Count} 条活跃";
     public Visibility TracksEmptyVisibility => _tracks.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility TracksVisibility => _tracks.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
     public string TracksEmptyText
     {
         get
@@ -198,15 +224,22 @@ public sealed class TelemetryViewModel : INotifyPropertyChanged
         foreach (var path in telemetry.Paths)
         {
             var active = (path.Active || path.ActiveIn) && !path.Dead;
-            var rawLoss = path.Loss ?? path.LossIn;
-            var loss = rawLoss is { } value ? Math.Clamp(value, 0d, 1d) : (double?)null;
-            var quality = path.Dead ? 0d : loss is { } fraction ? 1d - fraction : 0d;
+            var outLoss = path.Loss is { } value ? Math.Clamp(value, 0d, 1d) : (double?)null;
+            var inLoss = path.LossIn is { } valueIn ? Math.Clamp(valueIn, 0d, 1d) : (double?)null;
+            // The quality bar reflects the same two directions the official line
+            // score uses, so a fast download with high inbound raw loss does not
+            // look like a perfect path.
+            var combined = outLoss is null && inLoss is null
+                ? (double?)null
+                : 1d - (1d - (outLoss ?? 0d)) * (1d - (inLoss ?? 0d));
+            var quality = path.Dead ? 0d : combined is { } fraction ? 1d - fraction : 0d;
             rows.Add(new TelemetryTrackRow(
                 $"轨道 {path.Id + 1}",
                 path.Dead ? "不可达" : active ? "活跃" : "备用",
                 active,
                 path.RttMs > 0 ? $"{path.RttMs:0} ms" : "—",
-                loss is { } known ? $"{known * 100d:0.0}%" : "—",
+                outLoss is { } outKnown ? $"{outKnown * 100d:0.0}%" : "—",
+                inLoss is { } inKnown ? $"{inKnown * 100d:0.0}%" : "—",
                 Math.Clamp(quality, 0d, 1d)));
         }
         return rows;
@@ -238,6 +271,8 @@ public sealed class TelemetryViewModel : INotifyPropertyChanged
         while (value >= 1024 && unit < units.Length - 1) { value /= 1024; unit++; }
         return unit == 0 ? $"{bytes} B" : $"{value:0.0} {units[unit]}";
     }
+
+    private static string Part(double? percent) => percent is { } value ? $"{value:0.0}%" : "—";
 
     private void OnPropertyChanged([CallerMemberName] string? name = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));

@@ -87,6 +87,21 @@ public sealed class ConnectionRepairService
             items.Add(new RepairItem("系统代理", proxyStatus, proxyMessage));
         }
 
+        var tunAdapters = NetworkConflictDetector.ActiveTsubasaAdapters();
+        if (engineActive)
+        {
+            items.Add(new RepairItem("TUN 虚拟网卡", RepairItemStatus.Skipped, "当前连接进行中，TUN 适配器由活动的管理员核心管理。"));
+        }
+        else if (tunAdapters.Count > 0)
+        {
+            items.Add(new RepairItem("TUN 虚拟网卡", RepairItemStatus.Warning,
+                $"检测到 {tunAdapters[0]}。请重新连接一次让核心清理，若仍残留请重启 Windows；一键修复不会直接改网卡或路由。"));
+        }
+        else
+        {
+            items.Add(new RepairItem("TUN 虚拟网卡", RepairItemStatus.Ok, "未发现残留的 TsubasaDesk TUN 适配器。"));
+        }
+
         // 2. Runtime files from an interrupted session.
         if (engineActive)
         {

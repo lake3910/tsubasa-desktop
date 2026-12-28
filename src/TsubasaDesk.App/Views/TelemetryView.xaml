@@ -42,6 +42,16 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <Style x:Key="TelemetryRawLossValue" TargetType="TextBlock" BasedOn="{StaticResource TelemetryGoodValue}">
+            <Setter Property="FontSize" Value="17"/>
+            <Setter Property="Margin" Value="10,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding RawLossHigh}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource ErrorTextBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="TelemetryStatValue" TargetType="TextBlock">
             <Setter Property="FontFamily" Value="{StaticResource DisplayFont}"/>
             <Setter Property="FontSize" Value="22"/>
@@ -79,7 +89,7 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <TextBlock Text="链路遥测" FontFamily="{StaticResource DisplayFont}" FontSize="31" FontWeight="Bold"
+                <TextBlock Text="运行总览" FontFamily="{StaticResource DisplayFont}" FontSize="31" FontWeight="Bold"
                            Foreground="{DynamicResource T_F3F8FE}" VerticalAlignment="Center"/>
                 <Button Grid.Row="0" Style="{StaticResource SecondaryButton}" Click="Back_Click" HorizontalAlignment="Right"
                         VerticalAlignment="Center" Padding="14,8" ToolTip="返回节点详情" AutomationProperties.Name="返回节点详情">
@@ -109,6 +119,12 @@
                 </Grid>
             </Grid>
 
+            <Border Visibility="{Binding ServerCoreNoticeVisibility}" Background="{DynamicResource FeedbackWarningBackgroundBrush}"
+                    CornerRadius="10" Padding="12,9" Margin="0,12,0,0">
+                <TextBlock Text="{Binding ServerCoreNoticeText}" Foreground="{DynamicResource FeedbackWarningForegroundBrush}"
+                           FontSize="11.5" TextWrapping="Wrap" LineHeight="17"/>
+            </Border>
+
             <Grid Margin="0,18,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="1.12*"/>
@@ -119,8 +135,9 @@
                     <StackPanel>
                         <Grid>
                             <TextBlock Text="链路健康" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource T_7F96B2}"/>
-                            <TextBlock Text="近 2 分钟链路评分" FontSize="11" Foreground="{DynamicResource MutedTextBrush}"
-                                       HorizontalAlignment="Right"/>
+                            <TextBlock Text="官方线路分 · 近 2 分钟" FontSize="11" Foreground="{DynamicResource MutedTextBrush}"
+                                       HorizontalAlignment="Right"
+                                       ToolTip="官方 /status.score：近 2 分钟的线路综合分，按时延/抖动、恢复前双向丢包与断流计算，不是测速。"/>
                         </Grid>
                         <Grid Margin="0,10,0,0">
                             <Grid.ColumnDefinitions>
@@ -186,7 +203,25 @@
                             </StackPanel>
                         </Grid>
 
-                        <Border Height="1" Background="{DynamicResource T_1D2D46}" Margin="0,14,0,12"/>
+                        <Border Background="{DynamicResource T_101D31}" BorderBrush="{DynamicResource T_1D2D46}" BorderThickness="1"
+                                CornerRadius="10" Padding="11,8" Margin="0,8,0,12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="原始丢包（FEC 前）" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource T_7F96B2}"
+                                           VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" Text="{Binding RawLossDetailText}" FontSize="11" Foreground="{DynamicResource MutedTextBrush}"
+                                           HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                           Margin="8,0,0,0" ToolTip="按核心返回的逐路径原始丢包汇总：发送取活跃路径的 loss，接收取活跃入站路径的 loss_in；FEC 修复前口径。"/>
+                                <TextBlock Grid.Column="2" Text="{Binding RawLossValueText}" Style="{StaticResource TelemetryRawLossValue}"
+                                           ToolTip="发送方向与接收方向合并后的恢复前丢包率；官方线路分采用这个双向口径。"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Height="1" Background="{DynamicResource T_1D2D46}" Margin="0,0,0,12"/>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
@@ -284,7 +319,22 @@
                     </Grid>
                     <TextBlock Text="{Binding TracksEmptyText}" Visibility="{Binding TracksEmptyVisibility}" FontSize="12"
                                Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" Margin="0,10,0,4"/>
-                    <ItemsControl ItemsSource="{Binding Tracks}" Margin="0,7,0,0" Focusable="False">
+                    <Grid Visibility="{Binding TracksVisibility}" Margin="0,9,0,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="54"/>
+                            <ColumnDefinition Width="42"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="58"/>
+                            <ColumnDefinition Width="56"/>
+                            <ColumnDefinition Width="56"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="4" Text="RTT" FontSize="11" Foreground="{DynamicResource T_7F96B2}" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="5" Text="发送丢包" FontSize="11" Foreground="{DynamicResource T_7F96B2}" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="6" Text="接收丢包" FontSize="11" Foreground="{DynamicResource T_7F96B2}" HorizontalAlignment="Right"
+                                   ToolTip="原始丢包为 FEC 修复前口径：发送取活跃路径的 loss，接收取活跃入站路径的 loss_in。"/>
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding Tracks}" Margin="0,2,0,0" Focusable="False">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Grid Margin="0,4,0,5">
@@ -294,7 +344,8 @@
                                         <ColumnDefinition Width="42"/>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="58"/>
-                                        <ColumnDefinition Width="50"/>
+                                        <ColumnDefinition Width="56"/>
+                                        <ColumnDefinition Width="56"/>
                                     </Grid.ColumnDefinitions>
                                     <Ellipse x:Name="Dot" Width="7" Height="7" Fill="{DynamicResource AccentBrush}"
                                              HorizontalAlignment="Left" VerticalAlignment="Center"/>
@@ -306,9 +357,11 @@
                                                  Value="{Binding Quality}" Margin="6,0,8,0" VerticalAlignment="Center"/>
                                     <TextBlock Grid.Column="4" Text="{Binding RttText}" FontSize="12"
                                                Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                    <TextBlock Grid.Column="5" Text="{Binding LossText}" FontSize="12"
+                                    <TextBlock Grid.Column="5" Text="{Binding OutLossText}" FontSize="12"
                                                Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                                    <Border Grid.Column="0" Grid.ColumnSpan="6" Height="1" Background="{DynamicResource T_1D2D46}"
+                                    <TextBlock Grid.Column="6" Text="{Binding InLossText}" FontSize="12"
+                                               Foreground="{DynamicResource SecondaryTextBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                    <Border Grid.Column="0" Grid.ColumnSpan="7" Height="1" Background="{DynamicResource T_1D2D46}"
                                             VerticalAlignment="Bottom" Margin="0,0,0,-4"/>
                                 </Grid>
                                 <DataTemplate.Triggers>
@@ -324,7 +377,7 @@
                 </StackPanel>
             </Border>
 
-            <TextBlock Text="数据每 2 秒从官方 Yamabiko /status 采样；速率与 RTT 波动由本机采样计算，多路径明细仅在核心返回 paths 时显示。遥测只保存在本次运行内存中。"
+            <TextBlock Text="数据每 2 秒从官方 Yamabiko 313.05 /status 采样；原始丢包（FEC 前）由逐路径 loss / loss_in 按活跃方向汇总，单路径时不可用；速率与 RTT 波动由本机采样计算。313.05 的 /status 仍不返回 sent、RTTVar 或逐轨速率，因此不用本机采样冒充 Android 的应用层丢包、精确抖动或本地评分。遥测只保存在本次运行内存中。"
                        FontSize="11" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" LineHeight="17" Margin="2,12,2,0"/>
         </StackPanel>
     </ScrollViewer>

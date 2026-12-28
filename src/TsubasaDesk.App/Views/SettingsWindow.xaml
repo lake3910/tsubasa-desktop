@@ -10,7 +10,7 @@
     <Window.Resources>
         <Style x:Key="OptionRadio" TargetType="RadioButton">
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
-            <Setter Property="Background" Value="{DynamicResource T_101D32}"/>
+            <Setter Property="Background" Value="{DynamicResource T_101D31}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource T_233957}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="15,11,45,11"/>
@@ -169,7 +169,7 @@
                                             Click="CheckEngineUpdate_Click" AutomationProperties.Name="检查核心更新"/>
                                 </StackPanel>
                             </Grid>
-                            <Border x:Name="EngineUpdatePanel" Visibility="Collapsed" Margin="0,12,0,0" Background="{DynamicResource T_101D32}"
+                            <Border x:Name="EngineUpdatePanel" Visibility="Collapsed" Margin="0,12,0,0" Background="{DynamicResource T_101D31}"
                                     BorderBrush="{DynamicResource T_233957}" BorderThickness="1" CornerRadius="12" Padding="14,11,14,11">
                                 <StackPanel>
                                     <TextBlock x:Name="EngineUpdateTitle" Text="" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
@@ -182,6 +182,39 @@
                                             Click="EngineUpdateAction_Click" AutomationProperties.Name="下载并安装核心更新"/>
                                 </StackPanel>
                             </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Automatic reconnect -->
+                    <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource T_233957}" BorderThickness="1" CornerRadius="16" Padding="17,15" Margin="0,0,0,10"
+                            AutomationProperties.Name="连接方式">
+                        <StackPanel>
+                            <TextBlock Text="连接方式" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+                            <TextBlock Text="连接或切换节点前需先断开。TUN 全流量由管理员核心管理 Wintun、路由与 DNS，不使用系统代理。"
+                                       FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap" Margin="0,3,0,10"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <RadioButton x:Name="SystemProxyOption" Grid.Column="0" Style="{StaticResource OptionRadio}" GroupName="ConnectionModeChoice" Tag="SystemProxy"
+                                             Checked="ConnectionMode_Checked" AutomationProperties.Name="系统代理连接方式">
+                                    <StackPanel>
+                                        <TextBlock Text="系统代理" FontSize="13.5" FontWeight="SemiBold"/>
+                                        <TextBlock Text="默认 · 免管理员 · UDP 推荐" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,3,8,0"/>
+                                    </StackPanel>
+                                </RadioButton>
+                                <RadioButton x:Name="TunOption" Grid.Column="2" Style="{StaticResource OptionRadio}" GroupName="ConnectionModeChoice" Tag="Tun"
+                                             Checked="ConnectionMode_Checked" AutomationProperties.Name="TUN 全流量连接方式">
+                                    <StackPanel>
+                                        <TextBlock Text="TUN 全流量" FontSize="13.5" FontWeight="SemiBold"/>
+                                        <TextBlock Text="需管理员 · 接管路由与 DNS" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,3,8,0"/>
+                                    </StackPanel>
+                                </RadioButton>
+                            </Grid>
+                            <TextBlock Text="规则分流采用官方「最具体优先」；Fake-TCP 需要管理员并在首次连接时请求 UAC。"
+                                       FontSize="10.5" Foreground="{DynamicResource T_7189A5}" TextWrapping="Wrap" Margin="0,8,0,0"/>
                         </StackPanel>
                     </Border>
 

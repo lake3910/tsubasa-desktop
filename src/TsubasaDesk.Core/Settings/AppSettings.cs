@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using TsubasaDesk.Core.Engine;
 
 namespace TsubasaDesk.Core.Settings;
 
@@ -25,6 +26,7 @@ public sealed class AppSettings
     public bool AutoConnectOnStartup { get; set; }
     public bool AutoReconnect { get; set; } = true;
     public CloseWindowAction CloseAction { get; set; } = CloseWindowAction.Minimize;
+    public EngineConnectionMode ConnectionMode { get; set; } = EngineConnectionMode.SystemProxy;
 
     public AppSettings Clone() => new()
     {
@@ -32,13 +34,15 @@ public sealed class AppSettings
         LaunchAtStartup = LaunchAtStartup,
         AutoConnectOnStartup = AutoConnectOnStartup,
         AutoReconnect = AutoReconnect,
-        CloseAction = CloseAction
+        CloseAction = CloseAction,
+        ConnectionMode = ConnectionMode
     };
 
     internal void Normalize()
     {
         if (!Enum.IsDefined(Theme)) Theme = AppTheme.Dark;
         if (!Enum.IsDefined(CloseAction)) CloseAction = CloseWindowAction.Minimize;
+        if (!Enum.IsDefined(ConnectionMode)) ConnectionMode = EngineConnectionMode.SystemProxy;
     }
 }
 

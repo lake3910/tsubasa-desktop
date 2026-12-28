@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using TsubasaDesk.Core.Engine;
 using TsubasaDesk.Core.Models;
 using TsubasaDesk.Core.Networking;
 
@@ -132,13 +133,26 @@ public sealed class LinkCodecTests
     }
 
     [Fact]
-    public void Official_look_tls_is_rejected_until_fake_tcp_support_arrives()
+    public void Official_look_tls_is_accepted_for_fake_tcp()
     {
-        var error = Assert.Throws<LinkFormatException>(() => LinkCodec.Decode(
-            "tsubasa://s%3Ae%23c@[2001:db8::10]:8443?look=tls&sni=cdn.example.org&ip=10.9.8.6%2F24#Edge+One"));
+        var profile = LinkCodec.Decode(
+            "tsubasa://s%3Ae%23c@[2001:db8::10]:8443?transport=faketcp&look=tls&sni=cdn.example.org&ip=10.9.8.6%2F24#Edge+One");
 
-        Assert.Contains("fake-TCP", error.Message);
-        Assert.Contains("WinDivert", error.Message);
+        Assert.Equal("tls", profile.Look);
+        Assert.Equal("faketcp", profile.Transport);
+        Assert.Empty(LinkCodec.Validate(profile));
+    }
+
+    [Fact]
+    public void Official_fake_tcp_auto_links_with_quic_look_are_accepted()
+    {
+        var profile = LinkCodec.Decode(
+            "tsubasa://pw@203.0.113.10:443?transport=faketcp-auto&look=quic&sni=www.example.org#Auto");
+
+        Assert.Equal("faketcp-auto", profile.Transport);
+        Assert.Equal("quic", profile.Look);
+        Assert.True(EngineCompatibility.RequiresElevation(EngineConnectionMode.SystemProxy, profile));
+        Assert.Empty(LinkCodec.Validate(profile));
     }
 
     [Fact]
@@ -169,6 +183,35 @@ public sealed class LinkCodecTests
     }
 
     [Fact]
+    public void Quic_links_without_a_look_site_use_the_android_v1016_default()
+    {
+        var official = LinkCodec.Decode("tsubasa://pw@203.0.113.10:443?look=quic#Missing%20Site");
+        var payload = Payload("""
+            {"name":"Older one-click","password":"p","servers":["203.0.113.10:443"],"look":"quic","sni":""}
+            """);
+        var legacy = LinkCodec.Decode("tsubasa://import/v1/" + payload);
+
+        Assert.Equal("www.cloudflare.com", official.Sni);
+        Assert.Equal("www.cloudflare.com", legacy.Sni);
+        Assert.Empty(LinkCodec.Validate(official));
+        Assert.Empty(LinkCodec.Validate(legacy));
+    }
+
+    [Fact]
+    public void Explicit_look_sites_are_preserved_and_the_313_retired_sites_are_identified()
+    {
+        var google = LinkCodec.Decode("tsubasa://pw@203.0.113.10:443?look=quic&sni=www.google.com#Old");
+        var safe = LinkCodec.Decode("tsubasa://pw@203.0.113.10:443?look=quic&sni=developer.mozilla.org#Safe");
+
+        Assert.Equal("www.google.com", google.Sni);
+        Assert.True(google.HasRetiredQuicLookSite);
+        Assert.False(safe.HasRetiredQuicLookSite);
+        Assert.True(Tracker("WWW.YOUTUBE.COM."));
+        Assert.True(Tracker("www.facebook.com"));
+        Assert.False(Tracker("example.org"));
+    }
+
+    [Fact]
     public void Official_wrapped_link_and_csv_ipv4_ipv6_address_list_import_cleanly()
     {
         var link = "tsubasa://secret@203.0.113.10:443?ip=10.9.0.2%2F24%2Cfd09%3A%3A2%2F64&look=quic&sni=www.example.org#Wrapped";
@@ -182,14 +225,11 @@ public sealed class LinkCodecTests
     }
 
     [Theory]
-    [InlineData("tsubasa://pw@203.0.113.10:443?transport=faketcp&look=tls&sni=www.example.org#X", "WinDivert")]
-    [InlineData("tsubasa://pw@203.0.113.10:443?transport=faketcp-auto&look=quic&sni=www.example.org#X", "WinDivert")]
     [InlineData("tsubasa://pw@203.0.113.10:443?look=quic&sni=www.example.org&via=relay.example:443#X", "中继")]
-    [InlineData("tsubasa://pw@203.0.113.10:443?look=tls&sni=www.example.org#X", "fake-TCP")]
-    [InlineData("tsubasa://pw@203.0.113.10:443?transport=udp&look=tls&sni=www.example.org#X", "WinDivert")]
     [InlineData("tsubasa://pw@203.0.113.10:443?transport=auto#X", "transport")]
+    [InlineData("tsubasa://pw@203.0.113.10:443?transport=faketcp-auto&look=tls&sni=www.example.org#X", "faketcp")]
+    [InlineData("tsubasa://pw@203.0.113.10:443?transport=udp&look=tls&sni=www.example.org#X", "faketcp")]
     [InlineData("tsubasa://pw@203.0.113.10:15300?look=quic&obfs=tls&sni=www.example.org#X", "不能同时启用")]
-    [InlineData("tsubasa://pw@203.0.113.10:443?look=quic#X", "必须提供服务器名称")]
     [InlineData("tsubasa://pw@203.0.113.10:443?look=ftp&sni=www.example.org#X", "look")]
     [InlineData("tsubasa://pw@203.0.113.10:443?transport=ftp#X", "transport")]
     [InlineData("tsubasa://pw@203.0.113.10:443?obfs=http#X", "obfs")]
@@ -436,7 +476,7 @@ public sealed class LinkCodecTests
         profile.Name = " ";
         profile.Password = "";
         profile.Servers = ["example.com", "host:0", "host:65536", "host:abc"];
-        profile.Transport = "faketcp";
+        profile.Transport = "ftp";
         profile.FecGen = 256;
         profile.FecMin = 3;
         profile.FecTarget = 1;
@@ -454,7 +494,7 @@ public sealed class LinkCodecTests
         Assert.True(errors.Count >= 14, $"Expected each invalid area to be reported, got {errors.Count}.");
         Assert.Contains(errors, e => e.Contains("节点名称"));
         Assert.Contains(errors, e => e.Contains("节点密码"));
-        Assert.Contains(errors, e => e.Contains("UDP"));
+        Assert.Contains(errors, e => e.Contains("传输方式"));
         Assert.Contains(errors, e => e.Contains("255"));
         Assert.Contains(errors, e => e.Contains("目标残损率"));
         Assert.Contains(errors, e => e.Contains("并发路径"));
@@ -512,6 +552,8 @@ public sealed class LinkCodecTests
 
     private static string Payload(string json) =>
         Convert.ToBase64String(Encoding.UTF8.GetBytes(json)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    private static bool Tracker(string site) => Core.Models.TunnelProfile.IsRetiredQuicLookSite(site);
 }
 
 internal static class LinkCodecTestExtensions

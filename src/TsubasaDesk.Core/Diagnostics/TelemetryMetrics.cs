@@ -1,4 +1,13 @@
+using TsubasaDesk.Core.Engine;
+
 namespace TsubasaDesk.Core.Diagnostics;
+
+/// <summary>
+/// Pre-repair loss from the active paths, matching the directions Yamabiko's
+/// official line score uses: sending paths for loss, receiving paths for loss_in.
+/// Values are percentages (0–100).
+/// </summary>
+public sealed record RawLossSummary(double? OutboundPercent, double? InboundPercent, double? CombinedPercent);
 
 /// <summary>
 /// Small, UI-independent calculations for the live telemetry view. They use
@@ -70,5 +79,28 @@ public static class TelemetryMetrics
         var total = 0d;
         for (var i = 1; i < values.Count; i++) total += Math.Abs(values[i] - values[i - 1]);
         return total / (values.Count - 1);
+    }
+
+    /// <summary>
+    /// Summarises raw (pre-FEC) loss returned by /status for paths that actually
+    /// carry traffic. Paths with an unknown figure are ignored, not treated as zero.
+    /// </summary>
+    public static RawLossSummary RawLoss(EngineTelemetry? telemetry)
+    {
+        var paths = telemetry?.Paths;
+        if (paths is null || paths.Count == 0) return new(null, null, null);
+        var outbound = new List<double>();
+        var inbound = new List<double>();
+        foreach (var path in paths)
+        {
+            if (path.Active && path.Loss is { } loss) outbound.Add(Math.Clamp(loss, 0d, 1d));
+            if (path.ActiveIn && path.LossIn is { } lossIn) inbound.Add(Math.Clamp(lossIn, 0d, 1d));
+        }
+        var outboundPercent = outbound.Count > 0 ? outbound.Average() * 100d : (double?)null;
+        var inboundPercent = inbound.Count > 0 ? inbound.Average() * 100d : (double?)null;
+        double? combinedPercent = outboundPercent is null && inboundPercent is null
+            ? null
+            : (1d - (1d - (outboundPercent ?? 0d) / 100d) * (1d - (inboundPercent ?? 0d) / 100d)) * 100d;
+        return new RawLossSummary(outboundPercent, inboundPercent, combinedPercent);
     }
 }

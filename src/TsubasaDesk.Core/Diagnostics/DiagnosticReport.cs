@@ -13,6 +13,10 @@ public sealed class DiagnosticReportInput
     public string EngineBinaryPath { get; init; } = "";
     public bool EngineBinaryExists { get; init; }
     public string EnginePhase { get; init; } = "";
+    public string ConnectionMode { get; init; } = "";
+    public string ElevationState { get; init; } = "";
+    public string WinDivertState { get; init; } = "";
+    public string TunnelAdapterState { get; init; } = "";
     public bool Secured { get; init; }
     public string CoreVersion { get; init; } = "";
     public string ProxyAddress { get; init; } = "";
@@ -68,8 +72,12 @@ public static class DiagnosticReportBuilder
         sb.AppendLine("[检查摘要]");
         sb.AppendLine($"- 连接核心：{(coreReady ? $"正常{(string.IsNullOrWhiteSpace(input.CoreVersion) ? "" : $" · v{Clean(input.CoreVersion)}")}" : "未运行或未找到")}");
         sb.AppendLine($"- 加密隧道：{(secured ? "已就绪" : input.EnginePhase == "Running" ? "尚未就绪（握手或重连中）" : input.EnginePhase == "Starting" ? "正在启动" : "未连接")}");
-        sb.AppendLine($"- 本地代理：{proxyReachable}");
+        sb.AppendLine($"- 连接方式：{(string.IsNullOrWhiteSpace(input.ConnectionMode) ? "未知" : Clean(input.ConnectionMode))}");
+        sb.AppendLine($"- 本地代理：{(input.ConnectionMode == "TUN 全流量" ? "未使用（TUN）" : proxyReachable)}");
         sb.AppendLine($"- 系统代理：{(input.SystemProxyManaged ? "已由 Tsubasa 接管" : "未接管")}");
+        sb.AppendLine($"- 管理员引擎：{(string.IsNullOrWhiteSpace(input.ElevationState) ? "未检查" : Clean(input.ElevationState))}");
+        sb.AppendLine($"- WinDivert：{(string.IsNullOrWhiteSpace(input.WinDivertState) ? "未检查" : Clean(input.WinDivertState))}");
+        sb.AppendLine($"- 虚拟网卡：{(string.IsNullOrWhiteSpace(input.TunnelAdapterState) ? "未检查" : Clean(input.TunnelAdapterState))}");
         sb.AppendLine($"- 网络环境：{(input.NetworkAvailable ? "可用" : "不可用")}");
         sb.AppendLine($"- 自动重连：{(input.AutoReconnectEnabled ? $"已开启{(input.AutoReconnectAttempt > 0 ? $" · 已尝试 {input.AutoReconnectAttempt}/{AutoReconnectPolicy.MaxAttempts} 次" : "")}" : "已关闭")}");
         sb.AppendLine();
@@ -88,6 +96,7 @@ public static class DiagnosticReportBuilder
         sb.AppendLine($"阶段：{Clean(input.EnginePhase)}");
         sb.AppendLine($"加密状态：{(input.Secured ? "已加密连通" : "未连通")}");
         sb.AppendLine($"核心版本：{Clean(string.IsNullOrWhiteSpace(input.CoreVersion) ? "未知" : input.CoreVersion)}");
+        sb.AppendLine($"连接方式：{Clean(input.ConnectionMode)}");
         sb.AppendLine($"本地代理：{Clean(input.ProxyAddress)}");
         sb.AppendLine($"智能分流（绕过大陆）：{OnOff(input.SmartRouting)}");
         sb.AppendLine($"延迟 / 丢包：{input.RttMs:0.0} ms / {input.LossPercent:0.0}%");

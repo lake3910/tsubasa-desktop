@@ -22,7 +22,10 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\TsubasaDesk.Core\TsubasaDesk.Core.csproj" />
-    <Content Include="..\..\third_party\yamabiko\yamabiko.exe" Link="engine\yamabiko.exe" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\third_party\yamabiko\yamabiko.exe" Link="engine\yamabiko.exe" CopyToOutputDirectory="Always" />
+    <Content Include="..\..\third_party\windivert\WinDivert.dll" Link="engine\WinDivert.dll" CopyToOutputDirectory="Always" />
+    <Content Include="..\..\third_party\windivert\WinDivert64.sys" Link="engine\WinDivert64.sys" CopyToOutputDirectory="Always" />
+    <Content Include="..\..\third_party\windivert\LICENSE.txt" Link="engine\WinDivert-LICENSE.txt" CopyToOutputDirectory="Always" />
     <Content Include="..\TsubasaDesk.App\App.xaml" Link="App.xaml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>

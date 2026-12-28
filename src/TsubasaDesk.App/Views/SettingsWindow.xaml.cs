@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using TsubasaDesk.App.ViewModels;
+using TsubasaDesk.Core.Engine;
 using TsubasaDesk.Core.Settings;
 using TsubasaDesk.Core.Updates;
 
@@ -56,6 +57,8 @@ public partial class SettingsWindow : Window
         LightThemeOption.IsChecked = _settings.Theme == AppTheme.Light;
         SystemThemeOption.IsChecked = _settings.Theme == AppTheme.System;
         AutoReconnectToggle.IsChecked = _settings.AutoReconnect;
+        SystemProxyOption.IsChecked = _settings.ConnectionMode == EngineConnectionMode.SystemProxy;
+        TunOption.IsChecked = _settings.ConnectionMode == EngineConnectionMode.Tun;
         AutoConnectToggle.IsEnabled = _settings.LaunchAtStartup;
         AutoConnectToggle.IsChecked = _settings.LaunchAtStartup && _settings.AutoConnectOnStartup;
         MinimizeOption.IsChecked = _settings.CloseAction == CloseWindowAction.Minimize;
@@ -510,6 +513,30 @@ public partial class SettingsWindow : Window
         _settings.AutoConnectOnStartup = enabled;
         if (TrySaveSettings())
             ShowFeedback(enabled ? "已开启开机自动连接：登录 Windows 后将自动连接上次选择的节点并隐藏到托盘。" : "已关闭开机自动连接。");
+    }
+
+    private void ConnectionMode_Checked(object sender, RoutedEventArgs e)
+    {
+        if (!_ready || sender is not FrameworkElement { Tag: string tag }) return;
+        var mode = string.Equals(tag, nameof(EngineConnectionMode.Tun), StringComparison.Ordinal)
+            ? EngineConnectionMode.Tun
+            : EngineConnectionMode.SystemProxy;
+        if (_settings.ConnectionMode == mode) return;
+        if (_viewModel?.IsEngineActive == true)
+        {
+            _ready = false;
+            SystemProxyOption.IsChecked = _settings.ConnectionMode == EngineConnectionMode.SystemProxy;
+            TunOption.IsChecked = _settings.ConnectionMode == EngineConnectionMode.Tun;
+            _ready = true;
+            ShowFeedback("请先断开当前连接，再切换系统代理或 TUN 连接方式。", true);
+            return;
+        }
+        _settings.ConnectionMode = mode;
+        _viewModel?.SetConnectionMode(mode);
+        if (TrySaveSettings())
+            ShowFeedback(mode == EngineConnectionMode.Tun
+                ? "已切换为 TUN 全流量；连接时可能请求管理员授权。"
+                : "已切换为系统代理连接方式。");
     }
 
     private void AutoReconnectToggle_Changed(object sender, RoutedEventArgs e)

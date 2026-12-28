@@ -44,7 +44,10 @@ public partial class ImportLinkWindow : Window
             PreviewPanel.DataContext = profile;
             PreviewPanel.Visibility = Visibility.Visible;
             ImportButton.IsEnabled = true;
-            SetFeedback("链接解析成功。请确认下面的节点信息，再导入本机。", "#E73E", "FeedbackSuccessForegroundBrush", "FeedbackSuccessBackgroundBrush", "FeedbackSuccessBorderBrush");
+            if (profile.HasRetiredQuicLookSite)
+                SetFeedback("链接解析成功，但 313.05 警告该伪装站点在部分网络会让连接停住三分钟。可先导入，再在节点编辑中更换站点。", "#E7BA", "FeedbackWarningForegroundBrush", "FeedbackWarningBackgroundBrush", "FeedbackWarningBorderBrush");
+            else
+                SetFeedback("链接解析成功。请确认下面的节点信息，再导入本机。", "#E73E", "FeedbackSuccessForegroundBrush", "FeedbackSuccessBackgroundBrush", "FeedbackSuccessBorderBrush");
         }
         else
         {

@@ -24,7 +24,7 @@ namespace TsubasaDesk.App.ViewModels;
 public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
 {
     private readonly ProfileRepository _repository;
-    private YamabikoEngine _engine;
+    private IEngineSession _engine;
     private readonly SystemProxyManager _systemProxy;
     private readonly ConnectionRepairService _repairService;
     private readonly DispatcherTimer _timer;
@@ -63,6 +63,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
     private bool _failoverSelection;
     private bool _telemetryViewActive;
     private DateTimeOffset _lastTelemetryClockTick = DateTimeOffset.MinValue;
+    private EngineConnectionMode _connectionMode = EngineConnectionMode.SystemProxy;
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public event Action<string, bool>? Notice;
@@ -77,6 +78,25 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
     public TelemetryViewModel Telemetry { get; }
     public string AppVersion => _appVersion;
     public string AppVersionText { get; }
+    public EngineConnectionMode ConnectionMode => _connectionMode;
+    public string ConnectionModeLabel => _connectionMode == EngineConnectionMode.Tun ? "TUN 全流量" : "系统代理";
+    public string ConnectionModeDescription => _connectionMode == EngineConnectionMode.Tun
+        ? "由管理员核心接管路由与 DNS；需要 UAC，不使用系统代理。"
+        : "免管理员；通过本地 SOCKS/HTTP 入口并按节点设置接管系统代理。";
+
+    public void SetConnectionMode(EngineConnectionMode mode)
+    {
+        if (_connectionMode == mode) return;
+        _connectionMode = mode;
+        OnPropertyChanged(nameof(ConnectionMode));
+        OnPropertyChanged(nameof(ConnectionModeLabel));
+        OnPropertyChanged(nameof(ConnectionModeDescription));
+        OnPropertyChanged(string.Empty);
+    }
+
+    private IEngineSession CreateEngineSession(string binary) =>
+        new EngineSessionCoordinator(binary, Path.Combine(DataDirectory, "runtime"), DataDirectory,
+            Path.Combine(AppContext.BaseDirectory, "TsubasaDesk.exe"), Log);
     public bool AutoSystemProxyEnabled
     {
         get => SelectedProfile?.AutoSystemProxy ?? true;
@@ -221,7 +241,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
         var binary = EngineUpdates.ResolveInstalledBinary();
         Log.Info($"连接核心：{binary}；已加载 {_repository.State.Profiles.Count} 个本机节点。");
         if (!File.Exists(binary)) Log.Error("找不到连接核心 engine\\yamabiko.exe，无法建立连接。");
-        _engine = new YamabikoEngine(binary, Path.Combine(DataDirectory, "runtime"), Log);
+        _engine = CreateEngineSession(binary);
         Reload(_repository.State.SelectedId);
         _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(260) };
         _timer.Tick += (_, _) =>
@@ -316,7 +336,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
                         _activeProfileId = profile.Id;
                         _lastTrafficLog = default;
                         Log.Info($"切换连接：启动节点「{profile.Name}」→ {profile.Endpoint}；自动接管 Windows 系统代理：{(profile.AutoSystemProxy ? "是" : "否")}；分流模式：{RoutingModeLabel(profile.EffectiveRoutingMode)}。");
-                        var starting = _engine.StartAsync(profile, _routingRules);
+                        var starting = _engine.StartAsync(profile, _routingRules, _connectionMode);
                         PollEngine();
                         await starting;
                         PollEngine();
@@ -374,7 +394,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
         if (next.Phase == _snapshot.Phase && next.Secured == _snapshot.Secured && next.BytesUp == _snapshot.BytesUp &&
             next.BytesDown == _snapshot.BytesDown && next.RttMs == _snapshot.RttMs && next.LossPercent == _snapshot.LossPercent &&
             next.Error == _snapshot.Error && next.Problem == _snapshot.Problem && next.ProxyAddress == _snapshot.ProxyAddress &&
-            next.SmartRouting == _snapshot.SmartRouting && SameTelemetry(next.Telemetry, _snapshot.Telemetry)) return;
+            next.SmartRouting == _snapshot.SmartRouting && next.ConnectionMode == _snapshot.ConnectionMode &&
+            SameTelemetry(next.Telemetry, _snapshot.Telemetry)) return;
         var now = DateTimeOffset.UtcNow;
         var stateChanged = next.Phase != previous.Phase || next.Secured != previous.Secured;
         _snapshot = next;
@@ -459,7 +480,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
                     Log.Info("正在启动连接核心并生成本次会话配置…");
                     break;
                 case EnginePhase.Running:
-                    Log.Info(string.IsNullOrEmpty(next.ControlVersion)
+                    Log.Info(next.ConnectionMode == EngineConnectionMode.Tun
+                        ? $"连接核心 v{next.ControlVersion} 已就绪（TUN 管理员核心）；{(next.Secured ? "TUN 全流量已接管。" : "正在等待远端握手。")}"
+                        : string.IsNullOrEmpty(next.ControlVersion)
                         ? "连接核心已响应控制接口，正在等待安全会话。"
                         : $"连接核心 v{next.ControlVersion} 已就绪，本地代理监听 {next.ProxyAddress}；{(next.Secured ? "加密隧道已连通。" : "正在与远端节点握手。")}");
                     break;
@@ -497,6 +520,19 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
     {
         var wasManaged = _systemProxy.IsManaged;
         var hadPendingRollback = _systemProxy.HasPendingRollback;
+        // TUN owns routes, not WinINET. Never enable, or keep enabled, the
+        // local proxy for a connection that uses the adapter.
+        if (_connectionMode == EngineConnectionMode.Tun || next.ConnectionMode == EngineConnectionMode.Tun)
+        {
+            _proxyAttempted = true;
+            if (wasManaged || hadPendingRollback)
+            {
+                _systemProxy.TryDisable(out var restored);
+                _systemProxyMessage = restored;
+            }
+            else _systemProxyMessage = "TUN 全流量未使用 Windows 系统代理。";
+            return;
+        }
         if (next.Phase != EnginePhase.Running || !next.Secured)
         {
             _proxyAttempted = false;
@@ -529,6 +565,21 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
         }
     }
 
+    private string? ElevatedConnectionPreflight(TunnelProfile profile)
+    {
+        if (_connectionMode != EngineConnectionMode.Tun) return null;
+        if (profile.EffectiveRoutingMode == ProfileRoutingMode.Direct)
+            return "TUN 全流量不支持「全部直连」节点模式，请把节点分流改为规则或全局，或切回系统代理连接方式。";
+        if (_systemProxy.IsManaged || _systemProxy.HasPendingRollback)
+            return "TUN 模式要求系统代理处于未接管状态。请先断开当前连接或恢复上一次系统代理。";
+        if (_systemProxy.TryDescribeActiveProxy(out var proxy))
+            return $"TUN 模式需要先关闭其他系统代理（检测到 {proxy}）；未修改该代理。可切换到系统代理模式，或关闭它后再连接。";
+        var adapters = NetworkConflictDetector.ActiveVpnAdapters();
+        if (adapters.Count > 0)
+            return $"检测到可能冲突的 VPN/虚拟网卡：{adapters[0]}。请先断开它（未自动修改），避免同时接管默认路由。";
+        return null;
+    }
+
     public async Task ToggleConnectionAsync()
     {
         await _connectionGate.WaitAsync();
@@ -553,10 +604,20 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
                     PollEngine();
                 }
                 var proxyNeedsAttention = _systemProxy.IsManaged || _systemProxy.HasPendingRollback;
-                Notice?.Invoke(proxyNeedsAttention ? "连接已断开；但系统代理恢复失败，请查看运行日志。" : "连接已断开，本地端口已关闭，Windows 系统代理已恢复。", proxyNeedsAttention);
+                var tunConnection = _connectionMode == EngineConnectionMode.Tun || _snapshot.ConnectionMode == EngineConnectionMode.Tun;
+                Notice?.Invoke(tunConnection
+                    ? (proxyNeedsAttention ? "TUN 连接已断开，但系统代理恢复失败，请查看运行日志。" : "TUN 连接已断开，核心与路由已交给正常停止流程清理。")
+                    : (proxyNeedsAttention ? "连接已断开；但系统代理恢复失败，请查看运行日志。" : "连接已断开，本地端口已关闭，Windows 系统代理已恢复。"), proxyNeedsAttention);
                 return;
             }
             if (SelectedProfile is null) return;
+            var preflight = ElevatedConnectionPreflight(SelectedProfile);
+            if (preflight is not null)
+            {
+                Log.Warn(preflight);
+                Notice?.Invoke(preflight, true);
+                return;
+            }
             _userWantsConnected = true;
             _failedFailoverIds.Clear();
             _reconnectAttempt = 0;
@@ -571,7 +632,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
             Log.Info($"请求连接节点「{profile.Name}」→ {profile.Endpoint}；自动接管 Windows 系统代理：{(profile.AutoSystemProxy ? "是" : "否")}；分流模式：{RoutingModeLabel(profile.EffectiveRoutingMode)}。");
             try
             {
-                var starting = _engine.StartAsync(profile, _routingRules);
+                var starting = _engine.StartAsync(profile, _routingRules, _connectionMode);
                 PollEngine();
                 await starting;
                 PollEngine();
@@ -837,7 +898,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
                 Log.Info($"自动重连：启动节点「{profile.Name}」→ {profile.Endpoint}；自动接管 Windows 系统代理：{(profile.AutoSystemProxy ? "是" : "否")}。");
                 try
                 {
-                    var starting = _engine.StartAsync(profile, _routingRules);
+                    var starting = _engine.StartAsync(profile, _routingRules, _connectionMode);
                     PollEngine();
                     await starting;
                     PollEngine();
@@ -901,7 +962,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
         var probeProxy = snap.ProxyAddress;
         var probeStartedAt = snap.StartedAt;
         bool healthy;
-        try { healthy = await _healthProbe.CheckAsync(snap.ProxyAddress); }
+        try { healthy = snap.ConnectionMode == EngineConnectionMode.Tun
+            ? await _healthProbe.CheckDirectAsync()
+            : await _healthProbe.CheckAsync(snap.ProxyAddress); }
         catch (OperationCanceledException) { return; }
         catch { healthy = false; }
         finally { _healthProbeRunning = false; }
@@ -1000,7 +1063,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
     public Visibility MainVisibility => SelectedProfile is not null ? Visibility.Visible : Visibility.Collapsed;
     public Visibility DashboardVisibility => IsTelemetryViewActive ? Visibility.Collapsed : MainVisibility;
     public Visibility TelemetryVisibility => IsTelemetryViewActive && SelectedProfile is not null ? Visibility.Visible : Visibility.Collapsed;
-    public string PageCrumbTail => IsTelemetryViewActive ? "链路遥测" : "节点详情";
+    public string PageCrumbTail => IsTelemetryViewActive ? "运行总览" : "节点详情";
     public bool IsTelemetryViewActive
     {
         get => _telemetryViewActive;
@@ -1031,10 +1094,15 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
             if (SelectedProfile is not { } profile) return "";
             var summary = profile.ServerCountText;
             if (profile.ServerPorts > 0) summary += $" · 端口组 {profile.ServerPorts}";
-            if (!string.IsNullOrWhiteSpace(profile.ServerCore)) summary += $" · 服务端 {profile.ServerCore}";
+            summary += string.IsNullOrWhiteSpace(profile.ServerCore) ? " · 服务端核心未知" : $" · 服务端 {profile.ServerCore}";
             return summary + " · 本地代理";
         }
     }
+    public string CoreCompatibilityNoticeText => SelectedProfile is { } profile
+        ? EngineCompatibility.ServerCoreNotice(profile.ServerCore, _snapshot.ControlVersion) ?? ""
+        : "";
+    public Visibility CoreCompatibilityNoticeVisibility =>
+        string.IsNullOrEmpty(CoreCompatibilityNoticeText) ? Visibility.Collapsed : Visibility.Visible;
     public bool IsActive => _snapshot.Phase is EnginePhase.Starting or EnginePhase.Running or EnginePhase.Stopping;
     public string ConnectLabel => _snapshot.Phase == EnginePhase.Stopping ? (_switching ? "正在切换…" : "正在断开…") : _snapshot.Phase == EnginePhase.Starting ? "取消连接" : "断开连接";
     public string IdleConnectLabel => _snapshot.Phase == EnginePhase.Starting ? (_switching ? "正在切换…" : "正在连接…") : "连接节点";
@@ -1078,7 +1146,19 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
             if (_switching && _snapshot.Phase is EnginePhase.Starting or EnginePhase.Stopping)
                 return _snapshot.Phase == EnginePhase.Stopping
                     ? $"正在安全切换至 {name}，旧的本地代理正在关闭。"
-                    : $"正在通过 {name} 建立新的加密通道，就绪后将自动更新 Windows 系统代理。";
+                    : _connectionMode == EngineConnectionMode.Tun
+                        ? $"正在通过管理员核心切换至 {name}；TUN 网卡由核心保持并等待新隧道就绪。"
+                        : $"正在通过 {name} 建立新的加密通道，就绪后将自动更新 Windows 系统代理。";
+            if (_connectionMode == EngineConnectionMode.Tun || _snapshot.ConnectionMode == EngineConnectionMode.Tun)
+                return _snapshot.Phase switch
+                {
+                    EnginePhase.Starting => "正在请求管理员授权并准备 TUN 核心；首次连接可能显示 UAC。",
+                    EnginePhase.Running when _snapshot.Secured => $"全部流量正通过 {name} 加密传输；TUN 已接管路由，未使用 Windows 系统代理。",
+                    EnginePhase.Running => "管理员核心已启动，正在等待远端节点确认安全会话。",
+                    EnginePhase.Stopping => "正在通过核心正常退出清理 TUN 网卡与路由。",
+                    EnginePhase.Faulted => string.IsNullOrWhiteSpace(_snapshot.Error) ? "TUN 或管理员核心未能启动，请查看提示。" : _snapshot.Error,
+                    _ => "已选择 TUN 全流量；连接时会请求管理员授权并接管路由与 DNS。"
+                };
             return _snapshot.Phase switch
             {
                 EnginePhase.Starting => $"正在通过 {name} 协商加密通道，请稍候。",
@@ -1148,7 +1228,18 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
     public string LossText => _snapshot.Phase == EnginePhase.Running && _snapshot.Secured ? $"{_snapshot.LossPercent:0.0}%" : "—";
     public string DownText => _snapshot.Phase == EnginePhase.Running && _snapshot.Secured ? HumanBytes(_snapshot.BytesDown) : "—";
     public string UpText => _snapshot.Phase == EnginePhase.Running && _snapshot.Secured ? HumanBytes(_snapshot.BytesUp) : "—";
-    public string ProxyText => _snapshot.Phase == EnginePhase.Running && _snapshot.Secured
+    public string ProxyChannelLabel => _connectionMode == EngineConnectionMode.Tun || _snapshot.ConnectionMode == EngineConnectionMode.Tun
+        ? "连接方式" : "本地代理";
+    public string ProxyText => _connectionMode == EngineConnectionMode.Tun || _snapshot.ConnectionMode == EngineConnectionMode.Tun
+        ? (_snapshot.Phase == EnginePhase.Running && _snapshot.Secured ? "TUN 全流量" : _snapshot.Phase switch
+        {
+            EnginePhase.Starting => "正在启动 TUN…",
+            EnginePhase.Running => "等待隧道就绪…",
+            EnginePhase.Stopping => "正在清理 TUN…",
+            EnginePhase.Faulted => "TUN 不可用",
+            _ => "已选择 · 待连接"
+        })
+        : _snapshot.Phase == EnginePhase.Running && _snapshot.Secured
         ? _snapshot.ProxyAddress
         : _snapshot.Phase == EnginePhase.Running ? "等待隧道就绪…"
         : _snapshot.Phase == EnginePhase.Starting ? (_switching ? "正在切换节点…" : "正在启动核心…")
@@ -1156,7 +1247,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
         : _snapshot.Phase == EnginePhase.Faulted ? "代理不可用"
         : "连接后可用";
     public bool SystemProxyManaged => _systemProxy.IsManaged;
-    public string SystemProxyRuleText => _switching && _snapshot.Phase is EnginePhase.Starting or EnginePhase.Stopping ? "切换中" : _systemProxy.IsManaged ? "已接管" : SelectedProfile?.AutoSystemProxy == false ? "已关闭" : "未接管";
+    public string SystemProxyRuleText => _connectionMode == EngineConnectionMode.Tun || _snapshot.ConnectionMode == EngineConnectionMode.Tun
+        ? "未使用"
+        : _switching && _snapshot.Phase is EnginePhase.Starting or EnginePhase.Stopping ? "切换中" : _systemProxy.IsManaged ? "已接管" : SelectedProfile?.AutoSystemProxy == false ? "已关闭" : "未接管";
     public Brush SystemProxyRuleBrush => ThemeManager.Brush(_systemProxy.IsManaged ? "RuleActiveBrush" : "RuleInactiveBrush", _systemProxy.IsManaged ? "#45E0C0" : "#8CA5C3");
     public string ProxyHint
     {
@@ -1166,6 +1259,25 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
             {
                 var name = SelectedProfile?.Name ?? "新节点";
                 return $"正在切换至「{name}」：正在重新建立本地代理通道，隧道就绪后将自动更新 Windows 系统代理设置。";
+            }
+            if (_connectionMode == EngineConnectionMode.Tun || _snapshot.ConnectionMode == EngineConnectionMode.Tun)
+            {
+                var tunStatus = _snapshot.Phase == EnginePhase.Running && _snapshot.Secured
+                    ? "TUN 全流量已接管：IPv4 经核心路由，DNS 交给核心；不使用系统代理。"
+                    : _snapshot.Phase == EnginePhase.Faulted
+                        ? "TUN 启动失败；请查看提示。正常断开不会保留 TUN 接管。"
+                        : _snapshot.Phase == EnginePhase.Running
+                            ? "核心已启动，正在等待远端握手；TUN 就绪后才按安全连接展示。"
+                            : "TUN 连接需要管理员权限；首次连接会显示 UAC，断开后核心会清理网卡与路由。";
+                var tunRouting = _snapshot.Phase == EnginePhase.Running && _snapshot.Secured
+                    ? SelectedRoutingMode switch
+                    {
+                        ProfileRoutingMode.Rule => "规则分流：官方核心按最具体规则及国内网络表分流，结果可能与系统代理模式略有不同。",
+                        ProfileRoutingMode.Global => "全局代理：全部系统流量经隧道。",
+                        _ => "全部直连与 TUN 模式不兼容。"
+                    }
+                    : "";
+                return string.IsNullOrEmpty(tunRouting) ? tunStatus : $"{tunStatus} {tunRouting}";
             }
             var routing = _snapshot.Phase == EnginePhase.Running && _snapshot.Secured
                 ? SelectedRoutingMode switch
@@ -1379,6 +1491,19 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
             _ => "深色"
         };
         var closeAction = settings.CloseAction == CloseWindowAction.Minimize ? "最小化到系统托盘" : "直接退出";
+        var engineDirectory = Path.GetDirectoryName(_engine.BinaryPath) ?? "";
+        var winDivertState =
+            new[] { "WinDivert.dll", "WinDivert64.sys" }.All(name => File.Exists(Path.Combine(engineDirectory, name)))
+                ? "2.2.2 x64 文件齐全"
+                : "缺少 WinDivert.dll 或 WinDivert64.sys";
+        var elevationState = snapshot.ConnectionMode == EngineConnectionMode.Tun
+            ? "TUN 使用管理员引擎宿主（非提权主界面）"
+            : SelectedProfile is { } diagnosticProfile
+              && EngineCompatibility.RequiresElevation(_connectionMode, diagnosticProfile)
+                ? "Fake-TCP 使用管理员引擎宿主（按需 UAC）"
+                : "当前连接不需要管理员权限";
+        var adapters = NetworkConflictDetector.ActiveVpnAdapters();
+        var tunnelAdapterState = adapters.Count == 0 ? "未发现已知虚拟网卡" : string.Join("；", adapters);
         var report = DiagnosticReportBuilder.Build(new DiagnosticReportInput
         {
             AppVersion = _appVersion,
@@ -1387,6 +1512,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
             EngineBinaryPath = _engine.BinaryPath,
             EngineBinaryExists = File.Exists(_engine.BinaryPath),
             EnginePhase = snapshot.Phase.ToString(),
+            ConnectionMode = _connectionMode == EngineConnectionMode.Tun ? "TUN 全流量" : "系统代理",
+            ElevationState = elevationState,
+            WinDivertState = winDivertState,
+            TunnelAdapterState = tunnelAdapterState,
             Secured = snapshot.Secured,
             CoreVersion = snapshot.ControlVersion,
             ProxyAddress = snapshot.ProxyAddress,
@@ -1472,14 +1601,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
         if (!File.Exists(binary))
         {
             await previous.DisposeAsync();
-            _engine = new YamabikoEngine(binary, Path.Combine(DataDirectory, "runtime"), Log);
+            _engine = CreateEngineSession(binary);
             _snapshot = _engine.Snapshot();
             _activeProfileId = null;
             PollEngine();
             throw new EngineUpdateException($"已选择 v{version.Canonical}，但找不到核心文件，请回滚或重新安装。");
         }
         await previous.DisposeAsync();
-        _engine = new YamabikoEngine(binary, Path.Combine(DataDirectory, "runtime"), Log);
+        _engine = CreateEngineSession(binary);
         _snapshot = _engine.Snapshot();
         _activeProfileId = null;
         OnPropertyChanged(string.Empty);

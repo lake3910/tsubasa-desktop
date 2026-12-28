@@ -11,11 +11,18 @@ public sealed class EngineVersion : IComparable<EngineVersion>, IEquatable<Engin
     private const int MaxParts = 4;
     private const int MaxPartLength = 6;
     private readonly int[] _parts;
+    private readonly string[] _labels;
 
-    private EngineVersion(int[] parts) => _parts = parts;
+    private EngineVersion(int[] parts, string[] labels)
+    {
+        _parts = parts;
+        _labels = labels;
+    }
 
     public int PartCount => _parts.Length;
-    public string Canonical => string.Join('.', _parts.Select(p => p.ToString(CultureInfo.InvariantCulture)));
+    // Keep an official zero-padded minor such as 313.05. It is part of the
+    // release tag, asset names and the engine/versions/<version> directory.
+    public string Canonical => string.Join('.', _labels);
 
     public static bool TryParse(string? value, out EngineVersion? version)
     {
@@ -27,15 +34,20 @@ public sealed class EngineVersion : IComparable<EngineVersion>, IEquatable<Engin
         var tokens = text.Split('.');
         if (tokens.Length is < 2 or > MaxParts) return false;
         var parts = new int[tokens.Length];
+        var labels = new string[tokens.Length];
         for (var i = 0; i < tokens.Length; i++)
         {
             var token = tokens[i];
             if (token.Length is 0 or > MaxPartLength || token.Any(c => c is < '0' or > '9')) return false;
-            // Keep the canonical form free of leading zeros (and Windows alternate data stream syntax).
-            if (token.Length > 1 && token[0] == '0') return false;
+            // Release versions use a two-digit minor ("313.05"). Keep that
+            // spelling so official asset names can be matched, while other
+            // leading-zero forms remain rejected.
+            var zeroPaddedMinor = i == 1 && token.Length == 2 && token[0] == '0';
+            if (token.Length > 1 && token[0] == '0' && !zeroPaddedMinor) return false;
             if (!int.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out parts[i])) return false;
+            labels[i] = token;
         }
-        version = new EngineVersion(parts);
+        version = new EngineVersion(parts, labels);
         return true;
     }
 

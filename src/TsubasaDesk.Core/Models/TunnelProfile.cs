@@ -9,6 +9,15 @@ namespace TsubasaDesk.Core.Models;
 /// </summary>
 public sealed class TunnelProfile
 {
+    /// <summary>Android v1.0.16 uses this site when an older QUIC link omitted lookName.</summary>
+    public const string DefaultQuicLookSite = "www.cloudflare.com";
+    private static readonly HashSet<string> RetiredQuicLookSites = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "www.google.com",
+        "www.youtube.com",
+        "www.facebook.com"
+    };
+
     public string Id { get; set; } = Guid.NewGuid().ToString();
     public string Name { get; set; } = "Tsubasa";
     public List<string> Servers { get; set; } = [];
@@ -65,6 +74,7 @@ public sealed class TunnelProfile
     [JsonIgnore] public string TransportBadge => HasLook ? $"{Transport.ToUpperInvariant()} · {Look.ToUpperInvariant()}" : Transport.ToUpperInvariant();
     [JsonIgnore] public string ObfsBadge => Obfs ? "TLS 混淆" : HasLook ? $"{Look.ToUpperInvariant()} 伪装" : "";
     [JsonIgnore] public string ProtectionLabel => HasLook ? "流量伪装" : "TLS 混淆";
+    [JsonIgnore] public bool HasRetiredQuicLookSite => Look == "quic" && IsRetiredQuicLookSite(Sni);
     [JsonIgnore] public List<string> Badges
     {
         get
@@ -152,6 +162,20 @@ public sealed class TunnelProfile
         var original = Transport;
         Transport = NormalizeTransport(original);
         Look = NormalizeLook(Look, original, Transport);
+        // Older Android link generators omitted lookName for look=quic. The
+        // official 312.25+ parser and Android v1.0.16 both use this default.
+        if (Look == "quic" && string.IsNullOrWhiteSpace(Sni))
+            Sni = DefaultQuicLookSite;
+    }
+
+    /// <summary>
+    /// 313.05 explicitly asks operators to move away from these sites: some
+    /// networks stall traffic using them, which can make QUIC look hang.
+    /// </summary>
+    public static bool IsRetiredQuicLookSite(string? site)
+    {
+        var normalized = (site ?? "").Trim().TrimEnd('.');
+        return RetiredQuicLookSites.Contains(normalized);
     }
 
     private static string BuildInitials(string name)
