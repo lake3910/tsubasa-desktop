@@ -44,7 +44,7 @@ public sealed class EngineCompatibilityTests
         var notice = EngineCompatibility.ServerCoreNotice("312.25", "");
 
         Assert.NotNull(notice);
-        Assert.Contains("313.05", notice);
+        Assert.Contains("313.71", notice);
     }
 
     [Theory]

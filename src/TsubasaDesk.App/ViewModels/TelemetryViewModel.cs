@@ -19,7 +19,7 @@ public sealed record TelemetryTrackRow(
 
 /// <summary>
 /// Presentation state for the live telemetry page. It deliberately uses only
-/// fields returned by the official Yamabiko 313.05 /status endpoint, plus
+/// fields returned by the official Yamabiko 313.71 /status endpoint, plus
 /// local rate/variation calculations from the existing two-second samples.
 /// </summary>
 public sealed class TelemetryViewModel : INotifyPropertyChanged

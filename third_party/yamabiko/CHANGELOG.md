@@ -13,6 +13,355 @@ What yamabiko and the server it connects to settle in the handshake is still
 the tsubasa **wire protocol version** and what each can do;
 `yamabiko -version` prints the release and that version both.
 
+## 313.71 — 2026-12-29
+
+It works with a server of any 310, 312 or 313. **One of up to 313.43 should be updated**: whoever has a password of it
+can stop it.
+
+### Added
+
+- **The panel on a Linux desktop**, for amd64 and arm64: the archives that end in `-panel`. (Those without are for servers and
+  routers, as before.) Unpack one, open `yamabiko_gui`, paste the link and press **Start service**. It is among the
+  applications from then on and has an icon in the tray where the desktop has a tray, what a rule asks about comes as a
+  notification with both answers, and it is updated from within. Gone through on GNOME 48, on X11 and on Wayland; on KDE
+  Plasma 6.3 the window, the tray and the notifications have been.
+- **yamabiko as a service of Linux**, where systemd runs that: `sudo yamabiko -install -config yamabiko.toml`, and
+  `-uninstall`. An administrator's password is asked for then and not at any start after it, it is started again when it
+  crashes, and it starts with the system if that is wanted. The panel makes it one at the first start.
+  ([yamabiko-linux.md](deploy/yamabiko-linux.md).)
+
+### Changed
+
+- **Rules by names hold on a Linux without systemd-resolved** and without a resolver of its own, as a Debian desktop is: what
+  its programs ask the router is led into the tunnel. Up to now the names went past yamabiko there, and it said so in
+  the log. Root's own programs are left as they are, and `dns = []` leaves all of it alone.
+
+### Fixed
+
+- **On an iPhone the VPN has more memory to spare before the system ends it.** 313.70 was ended on a phone
+  still: "the VPN was ended by the system". yamabiko asks the system what is left before it takes more, and not only
+  each time garbage was collected, for in between all that a phone has open may begin anew: when the VPN starts, or
+  the network is another. What waited behind a lost packet is not there twice any more when that comes. Played on
+  Linux with 45 MB to have, eight downloads at a time come to 37 MB, for 42 before, and are a quarter faster over
+  150 ms there and back; and where the network became another again and again under load, 313.70 took too much in 6 of
+  72 changes, this in 1 of 108. It has not been on a phone yet.
+- **The log says more of a VPN that was ended**: how much memory was left at the least, and how much of the rest was
+  yamabiko's own.
+
+## 313.70 — 2026-12-29
+
+It works with a server of any 310, 312 or 313. **Update the server as well**: up to 313.43 whoever has a password of
+one can stop it, and some of what is faster takes a new one.
+
+### Added
+
+- **Rules by more than the name**, all in `route.rules`:
+  - `port,22,home`, and `tcp,…` or `udp,…` for one of the two alone; `6881-6999` is several ports, `*` any;
+  - `device,192.168.1.50,tv`: a device that has this machine for its gateway (Linux). With `block` or `ask` it holds
+    for the home country's networks too, which go direct otherwise;
+  - `country,jp,tokyo`: the networks registered in a country;
+  - `geosite,netflix,tokyo`: a category of the community's lists, the ones that other clients know by the same
+    word. The file is fetched and kept as a list is, once a rule asks for one. (`route.geosite` for another file.)
+  - `lua,app == 'chrome.exe' and udp and port == 443,block`: whatever takes more than one of these, as a
+    condition in Lua. It has the name, the address and its country, the port, the program and its path, the device,
+    the time of day, and how far a server is: `rtt('Tokyo') < 80`.
+  - `lua,route.lua`: a script that says itself where each connection goes, by a server or a lane, direct or
+    nowhere, or by the first of several that answers: `return { 'Home', 'Tokyo', 'direct' }`. What it says
+    nothing of goes by the next rule. It may stand in the line, too.
+    A script can ask whatever a rule can say: `suffix('…')`, `list('…')`, `geosite('…')`, `cidr('…')`, `tree('…')`; and of a
+    server `up('…')`, whether it answers. What is wrong with one is said as it is saved, comparisons that never hold and
+    failures for some connections among it; one that is edited is gone by at once; and what it lets go nowhere from some time
+    on ends as that comes. It may say what must hold, `-- app=mail.exe host=mail.example.com -> Home`: then that is tried
+    each time, and a change that breaks it is not gone by.
+- **A rule may ask first**: with `ask` for its way, what a program connects to for the first time waits until you
+  have said whether it may. `tree,claude.exe,ask` is for an agent and whatever it starts. It is asked once for a site:
+  above whatever page the panel shows, by a notification with both answers on it while its window is not in front
+  (Windows), or with `yamabiko -ask` in a terminal. What you said holds from then on, and is on the Connections page to be
+  changed or taken back. The program sees a slow connection meanwhile, and nothing else waits.
+- `tree,steam.exe,direct`: a program and whatever it has started.
+- **A script is known by its own name**, `app,fetch.py,…`, and not only as python or node. It is asked about by that, too, so that
+  a yes to one is none to another.
+- **What a rule has go nowhere is seen** on the Connections page for a minute, with the rule, and of a script the line.
+- A text in the configuration may stand in single quotes, `'lua,app == "game.exe",direct'`, with double ones in it.
+- **A rule may end in a server's own name**, `suffix,example.com,Osaka`, with no lane made for it.
+- **A lane of several servers goes by the nearest** that answers: `video = ["Tokyo", "Osaka"]`. It moves where
+  another is nearer by more than 10 ms and by more than either varies, or, within a few seconds, where the
+  one in use answers no more. What is open stays where it is.
+- **The rules are one table in the panel**, under Settings, Routing, in their order: a line is dragged to
+  its place by its number, sent another way in its row, and changed or turned off at a tap. What yamabiko
+  could not take is said as it is put in, in the panel's language. The home country has the first line,
+  as its networks go direct before all rules, and can be dragged below another. Above the table a connection can be
+  tried, a site, a program, a port: where it would go is said, and the line that has it is marked, by the
+  table as it stands and before it is saved. Under each site on the Connections page is its rule.
+- **Ask where a connection would go** without the panel: `/route/try?name=www.example.com&app=chrome.exe&port=443`
+  at the control address. `/flows` has the rule of each connection that is open.
+- **A lane may be named in any script**: `"vidéo" = "Tokyo"`, in quotes in the file.
+- `DOMAIN-REGEX` lines in lists are read.
+- **Fake-TCP on a Mac** (`transport = "faketcp"` or `"faketcp-auto"`), with nothing to install. The panel had
+  both choices there, and they did nothing: with the first yamabiko did not connect, and the second
+  stayed on UDP. Run on macOS 15 and 26, against a server that is played on the same machine; not yet
+  over a line.
+
+### Changed
+
+- **A node with `via=` in its link is two to three times as fast** where a processor was the limit, and what the link names may be
+  another machine of the server's network, which can read nothing (`to` in its `-peers` file).
+- **Rules are read from the top, and the first that fits has the connection.** Of rules about names and
+  networks the closest still has it, whatever their order, so that a configuration of before means what it
+  did but for this: of several networks written out that hold an address the narrowest has it, where it was
+  the first; and a rule about a name comes before one about the network that it is in. A rule for the home
+  country, `country,cn,direct`, has its networks in the place that it is written at, below a program's say.
+- **What a rule blocks is refused at once**, where a connection to a network that was blocked waited until it gave up.
+- **Rules `cidr,…,direct` are there on a Mac and on FreeBSD too.** They are routes of the system's now, and what
+  goes by them does not come into yamabiko.
+- **A program that goes direct downloads from next door.** It was given addresses that are near the server, and went
+  abroad for what the home country has too. That is tried there now as well, and the first that answers is taken.
+- **Which way a program goes is chosen on the Connections page, and it may be a lane's.** The choice is in
+  the program's row: as whatever has no rule, direct, by a lane or by a server. What it has open begins
+  again there. The Apps page is gone. In the file it is a rule like the others: `app,game.exe,games`.
+- **The table `[apps]` is taken over.** Its `direct` list works as it did, and the panel writes it as rules
+  when it saves. What is in `smart` and `proxy` goes as whatever has no rule, and a rule `cidr,…,smart` is
+  read as `proxy`.
+
+### Faster
+
+- **Several downloads at a time on an iPhone are twice as fast**, for they took more memory than there was, and
+  most of the time went into finding some. Played on Linux, sixteen at once: 258 → 490 Mbit/s, and over
+  150 ms there and back 133 → 300; one by itself over those 241 → 305.
+- **Everywhere else yamabiko takes a third less memory under load**: a packet that came behind a lost one was held twice, and
+  each that waited to be read had 64 kB for its 1.4.
+- **Uploads are 2 to 3 times as fast where the processor was the limit**, and take half its time, on
+  Windows and Linux (UDP): yamabiko gives the system dozens of datagrams at once, where it gave each by
+  itself. On a PC with Windows, both ends on it: 982 → 2,923 Mbit/s. The server is to be of 313.05 or later. yamabiko
+  asks it whether the first to go so have come, for some network cards and filters lose them: then all goes as before.
+- **Connecting takes a single round trip more often on a line that loses much**, to a server it has been
+  connected to from the same network (UDP, without a `look`): simulated, with half of all lost each way, in
+  90 of a hundred cases where it was in 62. The server is to be new for it, too.
+- **A page beside a download is there sooner where the way up is narrow**: the reports on what has arrived take a
+  fifth less of it. Simulated, small requests, the slowest tenth of them: with 100 Mbit/s down and 1 up
+  99 → 78 ms, with 1000 and 10 48 → 39. For this as well the server is to be new.
+
+### The look
+
+- **With `look = "quic"` no datagram that yamabiko sends is longer than a browser's**, which are of 1250
+  bytes at the most, whatever the site. They were up to 1452, and one packet gave a session away.
+  An upload that fills its line goes 1 % slower for it.
+- **Without a `look-name` the site it asks for is one of 29 others**, all served by Akamai, whose
+  machines stand in the networks of more than a thousand others: an address in some data centre is less
+  out of place for them. What the server sends grows as theirs does, once it is of this version too.
+
+### Fixed
+
+- **On an iPhone the VPN no longer ends by itself in the middle of much traffic**, a speed test say. The system
+  ends one the moment that it takes 50 MB, and what each connection had waiting was bounded, but not what they
+  had together. Played on Linux with 43 MB to have, sixteen uploads at a time took 84, sixteen downloads 44, and a
+  change of network with all of it under way 154. It is 40 at the most now: yamabiko asks the system what is left
+  as it goes, and lets the server send ahead by as much as there is. Should there be none at all, new connections
+  are answered a second later, and what has come out of order comes again. Not on a phone yet.
+- **What ended a VPN on an iPhone is in the log of the next**: how much memory it had left at the least, and the
+  error, if it was one of yamabiko's.
+- **A server cannot stop yamabiko by what it reports.** A report that more bytes had come than there are
+  ended the program, in 312.25 to 313.43. (Found by aborkun.)
+- **A download that the network slows down goes on over fake-TCP within seconds** (`transport = "faketcp-auto"`,
+  the server with `-transport auto`). Where UDP was held back some minutes into a download, yamabiko had found by
+  then that fake-TCP was no faster, and did not try it again for ten minutes: one at 283 Mbit/s that was held to
+  20 in its tenth minute stayed at that for twelve more. It is at 279 again after ten seconds.
+- **Where fake-TCP is not to be had the log says why**, and the panel and the example say what it takes: the
+  server has to be run with `-transport auto` as well.
+- **Downloads do not stop for a fifth of a second now and then**, on a phone and on the devices behind a gateway: what
+  did not fit a queue between yamabiko and the adapter was lost, on the one machine, and sent again. It waits its turn
+  now. Eight downloads at once on a server of two cores: 1.6 before, 2.3 Gbit/s now.
+- **A rule about a network holds for the first connection to a new site.** 313.43 connects to a name that was
+  not asked for in the last hour before its address is known, and that connection went by the server in use,
+  whatever a rule or a list said of the network that the site is in. Now it goes over to where the rule has it
+  before the program has heard anything.
+- **A rule about a program holds for each of its connections.** Of several that it opened at once the first
+  was recognised, and the others were put down as nobody's and went through the tunnel: a program that was
+  to go direct opened 60, and all 60 did.
+- **After yamabiko has started again a program finds out at once that a connection of before is over.** What it
+  said on one went into the tunnel, where nobody knows it: a site that answers with a reset ended it, and
+  where the site or a firewall before it keeps silent the program heard nothing until its system gave up,
+  a quarter of an hour on Linux. An application that keeps one connection open for its messages stood
+  still for as long, while pages opened. Now the first thing it says is answered with a reset, and it
+  connects again. (Not with `let-in = true`: there it may be a connection that began at the server's side.)
+- **On Windows with one processor a change of the network does not end yamabiko** (`checkdead: runnable g`). The system says
+  it from several threads at once, which Go took for a deadlock.
+- **Two machines at one home come to be in one network whatever its router does.** Some routers show a machine at
+  another port to everybody it talks to. Without IPv6 one behind such a router told nobody where it
+  was, not its address at home either: a line pasted on the computer beside it did nothing. Now the two
+  have each other in two seconds.
+- **A computer that was away for hours is had again within half a minute, in a network without a server.** The machine
+  at home looked for it ever more seldom, down to once in ten minutes: after 15 minutes away it
+  took two. It needs to be new on the machine that stays. With a server in the network it was at once, and is.
+- **A machine that cannot join says why.** The panel showed "Joining …", and that another invitation be requested,
+  which would not have helped: now it says whether the internet does not answer, the other
+  machine does not, or the routers in between do not let the two connect, and what does.
+- **A connection on which nothing is said for half an hour goes on.** yamabiko forgot such a one, and what
+  the program said next did not get to the other end: a terminal on a machine far away, over lunch.
+
+## 313.43 — 2026-12-28
+
+It works with a server of any 310, 312 or 313. The first visit to a site is faster where the server is
+of this version too.
+
+### The application for iPhone and iPad
+
+- **It is the panel that yamabiko has on a desktop**: servers, lanes, rules, names, connections, your
+  machines, and a form for every setting, in English, Chinese and Japanese, by day and by night as the
+  system is. Until now whatever there was to set had to be written into a text. On an iPad the pages'
+  tabs are at the top, on a phone at the bottom. It has been gone through in a simulator; no phone has
+  run it yet.
+- **Settings are changed with the VPN on or off.** While it is on, servers, rules, lanes, resolvers and
+  the networks that go direct are in effect as they are saved, and what is open goes on; what waits
+  for the next start, the address in the tunnel say, is said. With it off, the server to start on is
+  chosen, and each can be tried.
+- **A server's link opens it** (`tsubasa://…`), tapped or scanned with the camera, as an invitation does.
+- A server whose link says fake-TCP is spoken with over UDP there, which it takes beside. Before, it was
+  never reached.
+
+### The panel
+
+- **Night can follow the system**, where the line's colour is chosen.
+- A narrow window has room for every page and dialog, and names may be as long as they are.
+
+### Faster
+
+- **The first visit to a site is as fast as the next.** Each name that was not asked for in the last
+  hour cost a round trip of its own, and the page of a new site has three or four of them one after
+  another. Now yamabiko answers such a name at once, for one second, with an address that stands for
+  it, and the server asks where that is while it connects: a page of 100 KB over a line of 100 ms takes
+  218 ms instead of 318, as one that was there before, and over a real line of 130 ms the front pages
+  of 40 sites began 126 ms sooner. Whoever asks next has the real address. The server has to be of
+  this version too; with an older one it is as before, and so it is for a device that has this machine
+  for its gateway. A site that does not exist shows as a connection that was reset, the first time.
+  `names.at-once = false`, or the panel's Settings, Names, has every name waited for. (On a phone it is
+  the same; no phone has run it yet.)
+- **A site that no rule names is not waited for again the next day.** What a probe found of it held for
+  six hours, and then the first question was kept until another probe was back, a round trip. Now it is
+  gone by for a day more while that one looks.
+
+### Added
+
+- **yamabiko runs on a router with OpenWrt, for every device behind it**, with nothing set on them:
+  `deploy/yamabiko-openwrt.md` has the five steps. Two packages, the program and a script to start it;
+  `yamabiko -init -gateway` makes the configuration of your server's link, and `yamabiko -join` lets the
+  panel on your computer drive it. The router's resolver goes on answering the devices (their names,
+  what it blocks, by IPv6 too), and only what it asks others goes through yamabiko. Run on OpenWrt
+  25.12.7 in a virtual machine: started with the router and with a wrong clock, through lines that dropped and
+  dialled in again, firewall reloads, a guests' network, a kill; not yet on a router of metal.
+- **`[gateway]` needs only nft** (Linux). It wanted iptables; that does where there is no nft.
+
+### Fixed
+
+- **An update on a Mac is not stopped by the sockets of the run before.** On some releases of macOS it ended
+  with `chmod: Failed to open file yamabiko.sock`, and the panel, which could not read the configuration any
+  more, showed its first page. The configuration is still there: with this version
+  `sudo /Applications/Yamabiko.app/Contents/Helpers/yamabiko -install` brings all of it back.
+- **What is opened to another of your machines the moment one has joined goes through.** Now and then it
+  was cut off once: what was said on the session that the invitation had made was taken for the machine's
+  own.
+- **`[gateway]` goes on when the firewall is loaded anew.** A router's is whenever the line dials in, and
+  the devices could then reach nothing by the server until yamabiko was started again.
+- **A service on a Linux machine is reached from outside while yamabiko runs**, on this one or behind
+  it: SSH, or a NAS whose port the router lets in. The answers went into the tunnel, so that whoever
+  came from a network that goes by the server had none. (It needs nft.)
+- **Names are sorted on a Linux machine that has a resolver of its own** and no systemd-resolved: what
+  that asks others goes through the tunnel.
+- **`[gateway]` opens no way from one network at home to another.** It had the firewall forward all that
+  came from each: guests could reach the rest of the house where the router keeps them apart. And
+  a router that is behind another does not serve that one's network.
+- **`[gateway]` serves a network that comes later than yamabiko**, a guests' Wi-Fi say, and follows the
+  way out when that is another.
+
+## 313.34 — 2026-12-28
+
+A mend of 313.33. It works with a server of any 310, 312 or 313.
+
+### Fixed
+
+- **A server that you have given a route of its own is reached by it again**, by the second of two lines
+  say. 313.33 took such a route for one by which a network leads traffic around the tunnel, and
+  removed it: nothing got through at all. A network in `route.direct` that has a route of its own goes
+  by that again too, and not into the tunnel. (On Windows such routes were left alone.)
+
+## 313.33 — 2026-12-28
+
+What you save is in effect at once, a disguise goes on where a network stops its site, and nobody
+at the server's end can open a connection to your computer. It works with a server of any 310, 312
+or 313; for what is new, update the server too.
+
+### When you update
+
+- **A device that others reach by a server with `-client-to-client` needs `let-in = true`** (in the
+  panel: Settings, The adapter). Your own machines on the panel's Machines page need nothing.
+- **A script of yours that drives yamabiko at an address and port** (`control = "127.0.0.1:9301"`)
+  has to ask the socket file beside the configuration: `curl --unix-socket yamabiko.sock -X POST
+  "http://localhost/switch?exit=NAME"`. What tells how it does is at the address as before, and the
+  panel finds the file by itself. Where the configuration is not yours to write, on Linux with
+  yamabiko started by the system say, the panel only shows; make it your group's to write.
+
+### Added
+
+- **A disguise as a visit to a site no longer stands still when a network stops that site's name.**
+  Everything did, for three minutes, whenever a connection began in it. Now yamabiko goes on at another
+  port of the server, in the name of another site, 0.4 to 2.6 s later. It does not use that name again
+  for a day, and the panel says so beside it.
+- **What you save is in effect at once.** Which servers there are and how yamabiko speaks with them, the
+  disguise, DNS, the networks that go direct, the gateway and the rest: what is open goes on, and
+  yamabiko does not have to start again, for which Windows asked an administrator each time. Where the
+  server does not answer to the new settings everything goes on by the ones before, the panel says why,
+  and yamabiko keeps trying: a password or a disguise can be changed here first and on the server after.
+  Ten settings still wait for a start, the adapter's address among them. The panel says when, and
+  yamabiko starts again by itself.
+- **The site can be left empty** (`look-name`; in the panel: Settings, Transport and disguise). yamabiko
+  then chooses among sixteen, others for each server and password, and with several paths each has its
+  own. The other port takes a server as new as this; with an older one the three minutes have to pass,
+  once.
+
+### Faster
+
+- **Uploading while you download.** What you open beside the two comes a third to nearly a half
+  sooner, 35 ms instead of 63 on a line of 300 and 20 Mbit/s, and the download no longer slows down
+  for the upload. Nor for one of another machine behind the same line, with the server updated.
+- **On an iPhone encryption takes a fortieth of the processor's time.** Go's standard library does
+  not look there for the instructions that every iPhone has for it, and did without: a packet took
+  17 µs and takes 0.4, which at 100 Mbit/s was a seventh of a core. (Measured in a simulator on an
+  M1; no phone has run it yet.) Who builds the application needs `mobile/bind.sh` for it.
+
+### Fixed
+
+- **Whoever has the server cannot open a connection to your computer.** A shared folder or a remote
+  desktop that is there for the network at home was there for the server too, unless the computer's own
+  firewall kept it. Only answers come in now, and games and calls that go from one player to another
+  connect as they did.
+- **A network that you are on cannot have your traffic go around the tunnel.** Its DHCP could, by a
+  route narrower than the tunnel's, and nothing showed it
+  ([TunnelVision, CVE-2024-3661](https://nvd.nist.gov/vuln/detail/CVE-2024-3661)). Such a route is
+  covered as soon as it comes, and the log says so; `route.direct` is for what is to go by the
+  network. (Tried on Linux; the other systems have the same code.)
+- **Somebody on the same network cannot speak to your address in the tunnel** (Linux), and so learn which
+  connections you have there ([CVE-2019-14899](https://nvd.nist.gov/vuln/detail/CVE-2019-14899)).
+- **Other programs and users of your computer cannot drive yamabiko, nor have your servers'
+  passwords from it.** They could where the configuration has an address and port for `control`, as
+  those from before 310.29 do. Now that address only tells how yamabiko does, and it is driven by a
+  socket file beside the configuration, for who may write that and nobody else. (Other machines and
+  web pages could not before either.)
+- **The panel reaches a yamabiko in `Program Files`** by its socket file, where only an administrator
+  may write and the panel is not run as one. (Tried with a folder of such rights.)
+- **yamabiko begins anew when its adapter can no longer be read.** It went on for hours with nothing
+  getting out, until somebody started it again (reported by Huhu911op, issue 13: on Windows an event
+  that the adapter is read by was closed. Who closes it is not known; the log now says which it is).
+- **With `streams.udp = true` the server asks for names as well.** They alone were left to packets, so
+  behind a server that cannot forward UDP, which that setting is for, no name was found (reported by
+  Tjl2357954871, issue 14).
+- **`dns` may name a resolver at the server's own address in the tunnel**, `10.9.0.1` say. Every name
+  asked for there went direct and no rule was looked at (found by Reihard, issue 17).
+- **As a proxy yamabiko takes new settings also while the server does not answer.** It ended there
+  and then, and the settings were lost: just when it was the server's address that was wrong.
+- **The panel shows the configuration while yamabiko is not running**: which servers there are
+  and which one it starts on, the settings, the applications and the rules about names, all of
+  it read-only until yamabiko runs. The forms were empty before, as if nothing had been set.
+
 ## 313.05 — 2026-12-27
 
 Your machines become one network, yamabiko starts with the system and updates itself, and what
@@ -130,7 +479,7 @@ is new, update the server too.
 
 - On a Mac the red button puts it away and does not end it, and it is its own title bar, as
   elsewhere. Its icon is the mark on a white plate with a green rim, as stations have for their
-  numbers.
+  numbers. The iOS application, which had none, has it too, and says its version.
 
 ## 312.25 — 2026-12-25
 

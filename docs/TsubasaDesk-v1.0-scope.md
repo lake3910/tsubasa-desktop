@@ -1,6 +1,6 @@
-# Tsubasa Desk v1.0.0 升级范围与验收记录
+# Tsubasa Desk v1.0 系列升级范围与验收记录
 
-> 当前发布版本：**v1.0.1**。数据源核对到 2026-12-27：官方 Yamabiko／tsubasa **v313.05**，Android 仓库 **v1.0.18**。
+> 当前发布版本：**v1.0.2**；上一发布版本：**v1.0.1**。数据源核对到 2026-12-30：官方 Yamabiko／tsubasa **v313.71**，Android 仓库 **v1.0.19**。
 > 本轮以 v0.10.0 为基础，继续使用官方 `yamabiko.exe` 和官方 Wintun，不重写传输协议。
 
 ## 已完成
@@ -20,13 +20,21 @@
 
 - 本机 Fake-TCP 一直握手的原因是系统中残留的 `WinDivert` 驱动服务仍指向一个已不存在的旧加速器驱动文件。Windows 服务日志报告 Event 7000“WinDivert 服务启动失败: 系统找不到指定的文件”。已备份注册表项并删除过期服务，使用随包 **WinDivert 2.2.2 x64** 重新注册到当前安装目录的有效驱动文件；之后真实节点 `faketcp + look=tls` 握手约 0.1 秒成功，SOCKS 返回成功。
 - 管理员宿主日志改为写入 `<data>\logs\app.log`，与主界面共用；之前误写到 `<data>\app.log`，运行日志窗口看不到核心错误。
-- 增加 `WinDivertServiceHealth` 前置检查：`faketcp` / `faketcp-auto` 启动核心前，如 `WinDivert` 服务指向不存在的文件，立即提示清理，而不是一直显示握手中。此行为覆盖全部 274 项测试。
+- 增加 `WinDivertServiceHealth` 前置检查：`faketcp` / `faketcp-auto` 启动核心前，如 `WinDivert` 服务指向不存在的文件，立即提示清理，而不是一直显示握手中。v1.0.1 当时覆盖全部 274 项测试。
+
+### v1.0.2 核心跟进
+
+- 随包核心升级至官方 **Yamabiko 313.71**。官方 Windows zip 22,453,967 字节，SHA-256 `54285a1c118ee951324ae11985c6669513e28f9c4c8cab111677dd50c6f68ab7`，与官方 `SHA256SUMS-313.71` 核对一致；`yamabiko.exe` SHA-256 `fa7970dd92c2339fb887386b50c5bac3973efe32e66daf4c9426a82e4c92bd8d`，`wintun.dll` 哈希未变。使用隔离目录的真实更新流程验证 `313.05 → 313.71` 的检查、下载、SHA-256／资产摘要／白名单载荷校验、激活和回滚；官方包的 GUI／Flutter 等载荷未安装。
+- **控制面适配**：313.33 起 TCP `control` 地址只保留只读查询；核心成功创建配置旁的 `yamabiko.sock` 后，`POST /quit` 等控制命令必须走该 socket。`YamabikoEngine` 停止时优先在 `yamabiko.sock` 发送 `/quit`，失败／不存在时保留原 TCP `/quit` 回退，并清理崩溃或强制结束留下的 socket 文件。读取 `/status` 的方式不变；`EngineControlChannelTests` 新增 3 项，测试总数 277。
+- **实测边界**：用 313.71 启动现有生成格式的隔离配置（仅本地丢弃地址）成功，`/status` 可读，停止成功。本机 Windows 在创建 AF_UNIX socket 时报 `WSAEACCES`，上游核心自动回退为 TCP 全控制并打印告警，本应用随后通过 TCP `/quit` 正常停止；`yamabiko.sock` 成功连接路径由隔离 HTTP 测试覆盖，尚未在另一台支持 AF_UNIX 的 Windows 上实机验收。
+- **真实节点与宿主**：用本机已保存节点隔离启动系统代理模式的真实 UDP 连接，约 0.73 秒达到 `secured=true`；经本地 SOCKS5 代理访问 `www.gstatic.com/generate_204` 返回 HTTP 204，停止后运行目录为空、核心退出。管理员宿主用真实 `TsubasaDesk.exe --engine-host` 加载 313.71 完成启动／停止／重启，未残留 `yamabiko` 进程。测试输出不包含节点地址或凭据。
+- **范围**：本轮只跟进核心与必要兼容。未把 313.33–313.71 新增的规则／Lua／询问式放行、Lanes、Mesh、OpenWrt、iOS 等能力加入 Desk 界面；`via`、`also=` 等既有边界见下。
 
 ## 字段与验证边界
 
 - 官方 CLI `/status` 仍不返回顶层 `sent`、`RTTVar` 或逐路径 `rateBps`。Android v1.0.17 的“应用层丢包”、精确抖动和本地体验分依赖其修改过的 Go 桥接层（`Stats.Sent` 等），Windows 不伪造这些指标；继续使用官方 `score`、FEC 后 `loss_pct`、原始路径 `loss`/`loss_in` 和本机采样 RTT 波动。
-- 真实 313.05 核心已通过 `-check` 接受 TUN、普通 Fake-TCP、faketcp-auto+QUIC 的生成配置。宿主用真实 `TsubasaDesk.exe --engine-host` 启动/停止/重启真实核心（系统代理 + UDP，本地丢弃地址），验证后无残留 `yamabiko`。当前会话权限缺少 Wintun 所需的 Windows 特权，实际 TUN 网卡创建在本地测试中失败并由宿主正常清理；真实 TUN 数据流量和 FakeTCP 驱动加载保留给管理员 UAC 下的本机验收，需要人工逐项确认。
-- TUN 的真实路由/DNS/网卡清理和 FakeTCP 驱动安装是上游 Yamabiko/WinDivert 行为；客户端负责提权、配置、正常停止与失败清理。FakeTCP 已在清理旧服务后实网验证成功；TUN 仍未实网验证。成功验收前，不把“已接受配置”写成“实网通过”。
+- 真实 313.71 核心已通过 `-check` 接受 TUN、普通 Fake-TCP、faketcp-auto+QUIC 的生成配置。宿主用真实 `TsubasaDesk.exe --engine-host` 启动/停止/重启真实核心（系统代理 + UDP，本地丢弃地址），验证后无残留 `yamabiko`。v1.0.0 验收时当前自动化会话权限缺少 Wintun 所需的 Windows 特权，实际 TUN 网卡创建在本地测试中失败并由宿主正常清理；真实 TUN 数据流量和 FakeTCP 驱动加载留给管理员 UAC 下的本机验收，需要人工逐项确认。
+- TUN 的真实路由/DNS/网卡清理和 FakeTCP 驱动安装是上游 Yamabiko/WinDivert 行为；客户端负责提权、配置、正常停止与失败清理。FakeTCP 已在 v1.0.1 和 v1.0.2 实网验证成功（v1.0.2 部署版以真实节点 `faketcp` + `look=tls` 握手 `secured=true`、SOCKS5 返回成功，WinDivert 服务由库加载后为 Healthy）；TUN 仍未实网验证。成功验收前，不把“已接受配置”写成“实网通过”。
 
 ## 仍未实施
 
@@ -40,4 +48,4 @@
 2. 用真实节点打开 TUN：浏览器、DNS、规则直连正常，断开后 `TsubasaDesk` 适配器与核心均退出，系统代理状态不变；强制终止界面时宿主会自动清理。
 3. 用真实节点测试 Fake-TCP 或 faketcp-auto，确认日志加载 WinDivert 并可正常断开；检查反作弊警告文案。
 4. 保留默认系统代理+UDP 的无 UAC 回归、核心更新/回滚、自动重连和节点切换测试。
-5. 用户确认本机 v1.0.0 后再同步 Git、打 tag、发 Release 并更新交接笔记。
+5. 用户确认本机 v1.0.2 并授权发布：同步 Git、打 tag、发 Release 并更新交接笔记（2026-12-30）。

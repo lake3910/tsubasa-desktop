@@ -119,6 +119,7 @@ public sealed class YamabikoEngine : IEngineSession, IAsyncDisposable
         long generation;
         int publicPort, upstreamPort, controlPort;
         string configPath = Path.Combine(_runtimeDirectory, "yamabiko.toml");
+        var controlSocketPath = EngineControlChannel.SocketPathForConfig(configPath);
         var routingMode = profile.EffectiveRoutingMode;
         // Global mode can expose the core's SOCKS/HTTP listener directly. Rule
         // and Direct modes need our local router to classify destinations.
@@ -143,10 +144,12 @@ public sealed class YamabikoEngine : IEngineSession, IAsyncDisposable
         try
         {
             Directory.CreateDirectory(_runtimeDirectory);
+            // A forced stop or crashed core can leave its Unix socket behind.
+            TryDelete(controlSocketPath);
             publicPort = FindAvailablePort(1080, 1080..1090);
             upstreamPort = smartRouting ? FindAvailablePort(0, 0..1) : publicPort;
             controlPort = FindAvailablePort(0, 0..1);
-            // The supervisor may launch either the bundled 313.05 core or an
+            // The supervisor may launch either the bundled 313.71 core or an
             // older managed core selected by rollback. Version-dependent TOML
             // keeps both working without an extra user setting.
             var coreVersion = await EngineUpdateService.ProbeExecutableAsync(_binaryPath);
@@ -224,6 +227,7 @@ public sealed class YamabikoEngine : IEngineSession, IAsyncDisposable
                 try { process.Dispose(); } catch { }
             }
             TryDelete(configPath);
+            TryDelete(controlSocketPath);
             lock (_gate)
             {
                 if (generation == _generation)
@@ -328,6 +332,7 @@ public sealed class YamabikoEngine : IEngineSession, IAsyncDisposable
         Process? process;
         SmartProxyServer? router;
         string controlUrl;
+        string? configPath;
         long generation;
         SmartProxyServer? orphanRouter = null;
         bool alreadyIdle = false;
@@ -337,6 +342,7 @@ public sealed class YamabikoEngine : IEngineSession, IAsyncDisposable
             router = _router;
             _router = null;
             controlUrl = _controlUrl;
+            configPath = _configPath;
             generation = _generation;
             if (process is null || _phase is EnginePhase.Idle or EnginePhase.Faulted)
             {
@@ -359,7 +365,14 @@ public sealed class YamabikoEngine : IEngineSession, IAsyncDisposable
         // are closed by the core teardown below and the router's cancellation.
         var runningProcess = process!;
         var routerStop = router is not null ? router.DisposeAsync().AsTask() : Task.CompletedTask;
-        if (!runningProcess.HasExited && !string.IsNullOrEmpty(controlUrl))
+        var quitViaSocket = false;
+        if (!runningProcess.HasExited && configPath is not null)
+        {
+            var socketPath = EngineControlChannel.SocketPathForConfig(configPath);
+            if (File.Exists(socketPath))
+                quitViaSocket = await EngineControlChannel.TryQuitViaSocketAsync(socketPath);
+        }
+        if (!quitViaSocket && !runningProcess.HasExited && !string.IsNullOrEmpty(controlUrl))
         {
             try
             {
@@ -397,6 +410,7 @@ public sealed class YamabikoEngine : IEngineSession, IAsyncDisposable
         }
         try { await routerStop; } catch { }
         TryDelete(config);
+        if (configPath is not null) TryDelete(EngineControlChannel.SocketPathForConfig(configPath));
     }
 
     private void TryDeleteRuntimeConfig()
@@ -408,12 +422,13 @@ public sealed class YamabikoEngine : IEngineSession, IAsyncDisposable
             _configPath = null;
         }
         TryDelete(path);
+        if (path is not null) TryDelete(EngineControlChannel.SocketPathForConfig(path));
     }
 
     private static void TryDelete(string? path)
     {
         if (string.IsNullOrEmpty(path)) return;
-        try { if (File.Exists(path)) File.Delete(path); } catch { }
+        try { File.Delete(path); } catch { }
     }
 
     private static string TrimLine(string line)

@@ -10,7 +10,7 @@ namespace TsubasaDesk.Core.Engine;
 /// </summary>
 public static class EngineCompatibility
 {
-    public const string BundledVersion = "313.05";
+    public const string BundledVersion = "313.71";
     private const string PrefixRemovedVersion = "313.05";
 
     /// <summary>
