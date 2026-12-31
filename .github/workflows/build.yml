@@ -1,0 +1,43 @@
+name: Build TsubasaDesk
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Test
+        run: dotnet test src\TsubasaDesk.Tests\TsubasaDesk.Tests.csproj -c Release --nologo
+
+      - name: Publish portable build
+        run: >
+          dotnet publish src\TsubasaDesk.App\TsubasaDesk.App.csproj -c Release -r win-x64
+          --self-contained true -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=false
+          -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false
+          -o dist\TsubasaDesk-win-x64 --nologo
+
+      - name: Zip package
+        shell: pwsh
+        run: Compress-Archive -Path dist\TsubasaDesk-win-x64\* -DestinationPath TsubasaDesk-win-x64.zip
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TsubasaDesk-win-x64
+          path: TsubasaDesk-win-x64.zip
+          retention-days: 30
